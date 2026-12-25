@@ -14,3 +14,8 @@ test("fixture preview shows only available navigation", async ({ page }) => {
   }
   await expect(page).toHaveURL("/");
 });
+
+test("ordinary requests cannot override the fixture time", async ({ page }) => {
+  await page.goto("/?clock=1999-01-01&CLOCK_MODE=system");
+  await expect(page.getByText("15 Jan 2027, 12:00 IST")).toBeVisible();
+});

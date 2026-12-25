@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+:root {
+  background: #f6f8fa;
+  color: #102b3c;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+:focus-visible {
+  outline: 3px solid #0d7977;
+  outline-offset: 5px;
+}
+
+.banner {
+  background: linear-gradient(110deg, #e4f5f3 28%, #c7eee8);
+}
+
+@media (min-width: 48rem) {
+  .banner {
+    background: url("/layers.svg") right 4% center / auto 100% no-repeat,
+      linear-gradient(110deg, #e4f5f3 28%, #c7eee8);
+  }
+}

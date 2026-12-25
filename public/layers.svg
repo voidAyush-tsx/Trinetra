@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="290" viewBox="0 0 420 290" fill="none">
+  <defs>
+    <linearGradient id="edge">
+      <stop stop-color="#0e6776"/><stop offset=".5" stop-color="#32b7ad"/><stop offset="1" stop-color="#064458"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".85" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#90e5dc" stop-opacity=".8"/>
+    </linearGradient>
+    <pattern id="grid" width="80" height="40" patternUnits="userSpaceOnUse">
+      <path d="M0 0 80 40M80 0 0 40" stroke="#20807d" stroke-opacity=".13"/>
+    </pattern>
+    <path id="pane" d="M90 109Q80 104 90 99L198 45Q210 39 222 45L330 99Q340 104 330 109L222 163Q210 169 198 163Z"/>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="13"/></filter>
+  </defs>
+  <path fill="url(#grid)" d="M0 0H420V290H0Z"/>
+  <g stroke="#459894" stroke-dasharray="3 5">
+    <path d="M41 76 355 233M365 69 61 221M210 19V270"/>
+  </g>
+  <use href="#pane" y="99" fill="#156674" opacity=".23" filter="url(#blur)"/>
+  <use href="#pane" y="84" fill="#073c50" stroke="#073c50" stroke-width="6"/>
+  <use href="#pane" y="79" fill="url(#edge)" stroke="#46b8b7" stroke-width="2"/>
+  <use href="#pane" y="45" fill="url(#edge)" stroke="#139794" stroke-width="3"/>
+  <use href="#pane" y="41" fill="url(#glass)" stroke="#f9ffff" stroke-width="2"/>
+  <use href="#pane" y="5" fill="#55c3bd" stroke="#289a99" stroke-width="2"/>
+  <use href="#pane" fill="url(#glass)" stroke="white" stroke-width="3"/>
+  <g transform="translate(210 104) scale(1 .58)" stroke="#0a555f" stroke-width="7">
+    <path d="M-60 0Q0-82 60 0Q0 82-60 0Z" fill="white"/>
+    <circle r="22" fill="#16aca0"/>
+    <circle r="7" fill="#0a555f"/>
+    <circle cx="8" cy="-7" r="5" fill="white" stroke="none"/>
+  </g>
+  <g stroke="#fff" stroke-width="3" fill="#15928d">
+    <circle cx="61" cy="221" r="6"/><circle cx="365" cy="69" r="6"/>
+    <circle cx="355" cy="233" r="6" fill="#f1a449"/><circle cx="41" cy="76" r="6" fill="#f1a449"/>
+  </g>
+</svg>

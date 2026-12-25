@@ -1,13 +1,10 @@
-import { loadEnvConfig } from "@next/env";
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { escapeIdentifier } from "pg";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getConfig } from "../../src/server/config";
 import { fixtureClock } from "../../src/server/clock";
-import { closePool, query, transaction } from "../../src/server/db";
-import { migrate } from "../../src/server/migrations";
-import { schoolFixture, seedFixtures } from "../../src/server/fixtures";
-import { accounts, resolveSession, rotateSession, type Session } from "../../src/server/sessions";
+import { query, transaction } from "../../src/server/db";
+import { schoolFixture } from "../../src/server/fixtures";
+import { learner, login } from "./learner-fixture";
 import { investigate } from "../../src/server/investigate";
 import { listOwnedOrderLines, readEnrolment } from "../../src/server/adapters/school";
 import { fetchPayment, listPaymentsForOrder } from "../../src/server/adapters/payments";
@@ -15,46 +12,10 @@ import * as payments from "../../src/server/adapters/payments";
 import * as risk from "../../src/server/adapters/risk";
 import type { Reason } from "../../src/domain/evidence";
 
-loadEnvConfig(process.cwd());
-Object.assign(process.env, { APP_ENV: "test", CLOCK_MODE: "fixture", MODEL_MODE: "fixture", PAYMENTS_MODE: "fixture" });
 const a = schoolFixture("A");
 const b = schoolFixture("B");
 const scope = [a.schoolId, a.primary.paymentId];
 const input = { caseId: a.caseId, courseHint: a.courseId };
-let schema: string | undefined;
-let learner: Session;
-
-async function login(index: number) {
-  const token = await rotateSession(undefined, accounts[index]);
-  const session = await resolveSession(token ?? undefined);
-  if (!session) throw Error("Missing test account");
-  return session;
-}
-
-// The five parallel reads use distinct pooled connections. Every connection
-// in this Vitest process must see only the new schema, including timeout tests.
-beforeEach(async () => {
-  const name = "evidence_" + randomUUID().replaceAll("-", "");
-  process.env.PGOPTIONS = "-c search_path=" + name;
-  expect((await query("SELECT current_database() AS db")).rows[0].db)
-    .toBe(new URL(getConfig().TEST_DATABASE_URL).pathname.slice(1));
-  await query(`CREATE SCHEMA ${escapeIdentifier(name)}`);
-  schema = name;
-  expect((await query("SELECT current_schema() AS name")).rows[0].name).toBe(name);
-  await migrate();
-  await transaction(seedFixtures);
-  learner = await login(0);
-});
-
-afterEach(async () => {
-  vi.restoreAllMocks();
-  try {
-    if (schema) await query(`DROP SCHEMA ${escapeIdentifier(schema)} CASCADE`);
-  } finally {
-    schema = undefined;
-    await closePool();
-  }
-});
 
 async function run(reason: Reason) {
   const outcome = await investigate(learner, input);

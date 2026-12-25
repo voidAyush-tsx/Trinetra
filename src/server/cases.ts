@@ -37,11 +37,11 @@ async function save(client: PoolClient, scope: Scope, current: CaseState, change
   const decision = change.type === "DECIDED" ? change.decision : null;
   const team = next.state === "HANDOFF" ? decision?.team ?? "support" : null;
   const keys = [scope.schoolId, scope.caseId];
-  const updated = await client.query(`UPDATE cases SET state=$4,version=version+1,updated_at=$5,
-    closed_at=CASE WHEN $4='closed' THEN $5 ELSE NULL END, reason=$6,unknown_retry_used=$7,
-    first_wait_at=CASE WHEN $4='investigating' THEN first_wait_at WHEN $6='PAYMENT_PENDING' THEN coalesce(first_wait_at,$5) ELSE NULL END,
+  const updated = await client.query(`UPDATE cases SET state=$4,version=version+1,updated_at=$5::timestamptz,
+    closed_at=CASE WHEN $4='closed' THEN $5::timestamptz ELSE NULL END, reason=$6,unknown_retry_used=$7,
+    first_wait_at=CASE WHEN $4='investigating' THEN first_wait_at WHEN $6='PAYMENT_PENDING' THEN coalesce(first_wait_at,$5::timestamptz) ELSE NULL END,
     trusted_order_line_id=coalesce(trusted_order_line_id,$8::uuid),
-    matched_at=CASE WHEN $8::uuid IS NULL THEN matched_at ELSE coalesce(matched_at,$5) END,
+    matched_at=CASE WHEN $8::uuid IS NULL THEN matched_at ELSE coalesce(matched_at,$5::timestamptz) END,
     handoff_team=$9 WHERE school_id=$1 AND id=$2 AND version=$3
     AND ($8::uuid IS NULL OR trusted_order_line_id IS NULL OR trusted_order_line_id=$8)`,
   [...keys, current.version, next.state.toLowerCase(), at, decision?.reason ?? change.type, next.retryUsed, lineId, team]);

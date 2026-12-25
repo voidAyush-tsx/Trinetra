@@ -5,6 +5,7 @@ import {
   attempt, candidate, correlatedFailures, collection, learnerSession, reference, request, result, snapshot,
   type Collection, type Investigation, type Line, type Reason,
 } from "../domain/evidence";
+import { defaults } from "../domain/policy";
 import { readJobHistory } from "./adapters/jobs";
 import { fetchPayment, listPaymentsForOrder, matchesAccount } from "./adapters/payments";
 import { readRisk } from "./adapters/risk";
@@ -157,7 +158,7 @@ export async function readInvestigation(session: Session | null, input: z.input<
 }
 
 export async function investigate(session: Session | null, input: z.input<typeof request>): Promise<Investigation> {
-  const read = await readInvestigation(session, input, 60_000);
+  const read = await readInvestigation(session, input, defaults.freshnessMs);
   if (read.kind === "unsupported") return unavailable();
   if (read.kind !== "collected") return result.parse(read);
   if (!session) return signIn();

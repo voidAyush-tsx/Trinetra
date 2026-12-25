@@ -1,7 +1,113 @@
 # TRINETRA build state
 
-**Step 04 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
-and the next numbered prompt before continuing. Step 05 has not started.
+**Step 05 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
+and the next numbered prompt before continuing. No later step has started.
+
+## Run the policy checks
+
+Use Node 24 and pnpm 12.16.1 with the existing local PostgreSQL 16 service.
+See [Local start](#local-start) for a fresh checkout. The service was already
+running. No dependency or lockfile changes were needed.
+
+```bash
+export T=/tmp/trinetra-YlWAmV3l
+export PATH="$T/node_modules/.bin:$PATH" NEXT_TELEMETRY_DISABLED=1
+pnpm db:migrate
+pnpm db:migrate
+APP_ENV=test pnpm db:migrate
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+pnpm exec vitest run tests/integration/cases.test.ts --reporter=verbose -t "prints the exact case-041"
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= pnpm build
+git diff --check 421e195
+git diff --cached --check
+```
+
+Run `pnpm test:e2e` directly with the Next dev lock free. On this host the
+existing server was still healthy on port 3000. The following commands used
+the existing temporary checkout and its installed dependencies for port
+3100. Configuration was inherited in memory.
+
+```bash
+curl -sS --max-time 3 http://127.0.0.1:3000/api/health
+cp -a src scripts tests db public package.json pnpm-lock.yaml playwright.config.ts next.config.ts tsconfig.json /tmp/trinetra-step02-09qBm48a/; for path in src tests db scripts public package.json pnpm-lock.yaml playwright.config.ts next.config.ts tsconfig.json pnpm-workspace.yaml postcss.config.mjs; do diff -qr "$path" "/tmp/trinetra-step02-09qBm48a/$path" || exit 1; done
+node -e 'require("@next/env").loadEnvConfig(process.cwd(),true); process.chdir("/tmp/trinetra-step02-09qBm48a"); const r=require("node:child_process").spawnSync("pnpm", process.argv.slice(1), {stdio:"inherit"}); process.exitCode=r.status??1' test:e2e
+```
+
+## Step 05 implementation
+
+- `src/domain/policy.ts` evaluates authenticated scope, original order,
+  complete payment evidence, risk, entitlement, lesson, probe, capabilities,
+  policy and review. It returns one reason, secondary flags, exact rule IDs,
+  evidence references, policy version and any recheck deadline. Times are
+  epoch milliseconds from the server clock. The default freshness limit
+  is 60 seconds and capture grace is 120 seconds. Only trusted controller
+  controls can change these values. No report text is used.
+- `src/domain/evidence.ts`, `src/server/investigate.ts` and
+  `src/server/adapters/risk.ts` share the capture and failed-job checks,
+  allow fresh reads before a decision and check financial risks on
+  uncaptured attempts. The Step 04 standalone investigation still writes
+  only minimized evidence for an open case.
+- `src/domain/transitions.ts` defines the 15 states, allowed transitions,
+  optimistic versions, the single safe retry and verification and delivery
+  guards. EXPLAINED is separate from CLOSED. HANDOFF keeps a human owner.
+- `db/migrations/003_case_lifecycle.sql` adds first wait time, retry history,
+  handoff team, typed event details and version uniqueness, course review
+  requirements, proposal binding and a single pending policy recheck per case.
+  The original migrations are unchanged.
+- `src/server/cases.ts` exports controller-only
+  `decideCase({schoolId, caseId, expectedVersion}, session, selection?, controls?)`
+  and `advanceCase(scope, action)`. Resolve the session on the server. Only
+  courseHint and choice are selection hints. The controller rechecks the
+  session and case version, commits minimized evidence, transitions, events
+  and tasks together and probes already enrolled learners. Payment waits
+  use 30 and 120 seconds from the first wait. Grace waits use capture time.
+  Calling decideCase again re-reads sources. No task consumer was added.
+- An open linked incident pauses repairs. A reviewed grant requires a single
+  same-school manager approval for the current case version, action, policy,
+  unexpired deadline and fingerprint of fresh evidence plus course restriction.
+  Policy v3 still requires a confirmed failure. Unknown causes stay in review
+  under v3 even with approval. The adapter defaults to unavailable until a
+  real idempotent command exists. Only tests inject that capability.
+- The lifecycle reader requires scoped operation absence evidence for a retry.
+  Closure requires the successful operation, matching non-preview Lesson 1
+  probe for this learner and version, verification event and delivered repair
+  inbox receipt. Step 05 provides no command, approval or delivery service.
+- `tests/unit/{policy,transitions}.test.ts` and
+  `tests/integration/cases.test.ts` cover the rules and persistence.
+  `tests/integration/learner-fixture.ts` shares the existing disposable schema
+  and session setup with `tests/integration/investigate.test.ts`.
+  `tests/integration/persistence.test.ts` expects migration 003.
+
+## Step 05 acceptance
+
+| Status | Result |
+| --- | --- |
+| PASS | Migration 003 applied once in each local DB. The second dev run applied zero. Random test schemas isolated all scenario data. |
+| PASS | Lint, strict typecheck, production build with blank DB and session settings, 91 unit tests, 39 PostgreSQL integration tests and 5 Chromium tests. All 135 full-suite tests ran. The separate filtered trace rerun selected one and skipped 15 by design. |
+| PASS | Identity mismatch, stale risk, refunds despite approval, missing hard conditions, untrusted claims, timing boundaries, fresh approval checks, active access, pause, optimistic conflict, atomic event failure rollback, safe retry limit and receipt-gated closure. |
+| BLOCKED in original checkout only | The running Next server held the dev lock. Browser regression tests passed on the diff-verified temporary copy. No outstanding Step 05 acceptance blocker. |
+| NOT RUN | Actual access repairs, automated task consumption, real approval or inbox delivery, external models or gateways, financial operations, customer contact, deployment and later steps. Capability, operation, approval, absence, verification and receipt records in lifecycle scenarios were synthetic. |
+
+### Manual verification of case-041
+
+I checked the printed rule sequence from the persisted decision event.
+The fixture produced policy v3 ALLOW with JOB_FAILED and reached READY
+at version 4 through OPEN, IDENTIFIED and INVESTIGATING. The competing
+decision lost the version check. Exactly one evidence row remained and
+there was no grant, operation, approval, message or scheduled task.
+
+```text
+IDENTITY_VERIFIED → OWNED_LINE → FRESH_EVIDENCE → FINANCIAL_CLEAR → FULL_CAPTURE → ORIGINAL_TERM → PROTECTED_DUE → ABSENCE_CONFIRMED → IDEMPOTENT_ADAPTER → VERIFIER_AVAILABLE → WRITES_ENABLED → GRANT_AVAILABLE → GRACE_ELAPSED → JOB_FAILED
+```
+
+Git state changed independently during implementation. The initial checkout
+was clean at `421e195`. Compare against that revision to see the complete
+step. I issued no staging, commit, push or deployment commands.
+
+## Archived Step 04 handoff
 
 ## Run the evidence investigation
 

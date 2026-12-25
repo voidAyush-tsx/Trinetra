@@ -14,14 +14,12 @@ function baseline() {
   const item = { id: a.primary.paymentId, orderId: a.primary.orderId, account: "fixture-gateway",
     mode: "fixture" as const, paymentRef: "pay-88", orderRef: "order-88", amount: 249900,
     currency: "INR", status: "captured" as const, captured: true, capturedAt: a.purchasedAt.toISOString() };
-  const line = { ...a.primary, schoolId: a.schoolId, courseId: a.courseId, lineRef: "line-88", lineCount: 1,
+  const line = { learnerId: a.primary.learnerId, orderId: a.primary.orderId, lineId: a.primary.lineId,
+    schoolId: a.schoolId, courseId: a.courseId, lineRef: "line-88", lineCount: 1,
     orderRef: item.orderRef, amount: item.amount, currency: "INR", cohort: "C", purchasedAt: item.capturedAt,
     start: item.capturedAt, end: a.termEnd.toISOString() };
   const evidence = {
-    line: { schoolId: line.schoolId, learnerId: line.learnerId, courseId: line.courseId, lineId: line.lineId,
-      orderId: line.orderId, orderRef: line.orderRef, lineRef: line.lineRef, lineCount: 1, amount: line.amount,
-      currency: line.currency, cohort: line.cohort, purchasedAt: line.purchasedAt, start: line.start, end: line.end },
-    evidenceId: "observation", revision, orderCheckedAt: iso(0),
+    line, evidenceId: "observation", revision, orderCheckedAt: iso(0),
     facts: {
       payments: known("payments", { complete: true as const, items: [item] }),
       details: [known("payment", { ...item, amountRefunded: 0, refundPending: false, disputed: false })],
@@ -188,7 +186,7 @@ it("waits for the capture grace boundary, including after approval", () => {
 });
 
 it("fails closed whenever a required source or safety control is omitted", () => {
-  for (const select of [(f: Fixture) => f.evidence.facts, (f: Fixture) => f.controls,
+  for (const select of [(f: Fixture) => f.evidence, (f: Fixture) => f.evidence.facts, (f: Fixture) => f.controls,
     (f: Fixture) => f.order, (f: Fixture) => f.rules, (f: Fixture) => f.detail]) {
     for (const field of Object.keys(select(baseline()))) {
       const f = baseline();

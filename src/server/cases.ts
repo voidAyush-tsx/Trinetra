@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
+import { z } from "zod";
 import { defaults, evaluatePolicy, type Controls, type PolicyInput } from "../domain/policy";
 import { transition, type CaseState, type Change } from "../domain/transitions";
 import { fingerprint } from "./adapters/shared";
@@ -39,7 +40,8 @@ async function save(client: PoolClient, scope: Scope, current: CaseState, change
   const keys = [scope.schoolId, scope.caseId];
   const updated = await client.query(`UPDATE cases SET state=$4,version=version+1,updated_at=$5::timestamptz,
     closed_at=CASE WHEN $4='closed' THEN $5::timestamptz ELSE NULL END, reason=$6,unknown_retry_used=$7,
-    first_wait_at=CASE WHEN $4='investigating' THEN first_wait_at WHEN $6='PAYMENT_PENDING' THEN coalesce(first_wait_at,$5::timestamptz) ELSE NULL END,
+    first_wait_at=CASE WHEN $4='investigating' THEN first_wait_at
+      WHEN $6='PAYMENT_PENDING' THEN coalesce(first_wait_at,$5::timestamptz) ELSE NULL END,
     trusted_order_line_id=coalesce(trusted_order_line_id,$8::uuid),
     matched_at=CASE WHEN $8::uuid IS NULL THEN matched_at ELSE coalesce(matched_at,$5::timestamptz) END,
     handoff_team=$9 WHERE school_id=$1 AND id=$2 AND version=$3
@@ -135,7 +137,7 @@ export async function decideCase(scope: Scope, session: Session | null,
     });
     let state: CaseState = row;
     if (state.state === "OPEN" || state.state === "NEEDS_IDENTITY") {
-      if (active) state = await save(client, scope, state, { type: "IDENTIFIED" }, at);
+      if (active && decision.kind !== "CLARIFY") state = await save(client, scope, state, { type: "IDENTIFIED" }, at);
       else if (state.state === "NEEDS_IDENTITY") return { state: state.state, version: state.version, decision };
     }
     if (state.state !== "OPEN" && state.state !== "INVESTIGATING") {
@@ -146,7 +148,9 @@ export async function decideCase(scope: Scope, session: Session | null,
   });
 }
 
-type Action = Exclude<Change["type"], "DECIDED" | "INVESTIGATING" | "IDENTIFIED">;
+const actions = z.enum(["EXECUTING", "OUTCOME_UNKNOWN", "VERIFYING", "RETRY", "NOTICE_PENDING",
+  "CLOSED", "REOPENED", "HANDOFF"]);
+type Action = z.infer<typeof actions>;
 
 // Later services supply the records. This reader cannot create an operation,
 // a successful probe, a delivery receipt or a conclusive absence finding.
@@ -155,7 +159,9 @@ async function lifecycleChange(client: PoolClient, scope: Scope, row: Row, actio
     const { rows } = await client.query(`SELECT e.id FROM evidence e
       JOIN operations o ON o.school_id=e.school_id AND o.case_id=e.case_id AND o.id::text=e.value->>'operationId'
       WHERE e.school_id=$1 AND e.case_id=$2 AND e.source='operation_absence'
-        AND o.status='absent' AND e.observed_at BETWEEN $3 AND $4
+        AND o.status='absent' AND e.observed_at BETWEEN $3 AND $4 AND e.observed_at>=o.created_at
+        AND NOT EXISTS (SELECT 1 FROM operations other WHERE other.school_id=o.school_id
+          AND other.case_id=o.case_id AND other.status<>'absent')
         AND e.value @> '{"absenceConfirmed":true,"safeToRetry":true}'
         AND e.value->>'caseVersion'=$5`, [scope.schoolId, scope.caseId, row.updatedAt, at, String(row.version)]);
     if (rows.length !== 1) throw Error("Missing absence proof");
@@ -170,14 +176,14 @@ async function lifecycleChange(client: PoolClient, scope: Scope, row: Row, actio
       AND e.value->>'resourceId'=$5
     LEFT JOIN inbox_messages m ON m.school_id=o.school_id AND m.case_id=o.case_id
       AND m.learner_id::text=$4 AND m.purpose='repair' AND m.delivered_at BETWEEN e.observed_at AND $3
-      AND m.created_at BETWEEN e.observed_at AND m.delivered_at
+      AND m.created_at BETWEEN greatest(e.observed_at,$9::timestamptz) AND m.delivered_at
     WHERE o.school_id=$1 AND o.case_id=$2 AND o.status='succeeded' AND o.completed_at >= o.created_at
-      AND e.value->>'caseVersion'=$6 AND ($7::boolean OR EXISTS (
+      AND e.value->>'caseVersion'=$6 AND (($7::boolean AND e.observed_at >= $9) OR EXISTS (
         SELECT 1 FROM case_events v WHERE v.school_id=e.school_id AND v.case_id=e.case_id
         AND v.case_version=$8 AND v.kind='notice_pending'
         AND v.details->'verification'->>'evidenceId'=e.id::text))`,
   [scope.schoolId, scope.caseId, at, row.learnerId, lessonOne.lessonId,
-    String(action === "CLOSED" ? row.version - 1 : row.version), action === "NOTICE_PENDING", row.version]);
+    String(action === "CLOSED" ? row.version - 1 : row.version), action === "NOTICE_PENDING", row.version, row.updatedAt]);
   if (scope.schoolId !== lessonOne.schoolId || !row.lineId || rows.length !== 1)
     throw Error("Missing repair verification");
   const verification = { operationId: rows[0].operation, evidenceId: rows[0].proof, lessonAllowed: true };
@@ -189,7 +195,7 @@ export function advanceCase(scope: Scope, action: Action) {
   return transaction(async client => {
     const row = await lock(client, scope);
     const at = getClock().now();
-    const change = await lifecycleChange(client, scope, row, action, at);
+    const change = await lifecycleChange(client, scope, row, actions.parse(action), at);
     return save(client, scope, row, change, at);
   });
 }

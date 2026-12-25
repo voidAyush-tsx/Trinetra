@@ -126,3 +126,51 @@ it("defaults to unavailable repair capability and respects a scoped group pause"
     UPDATE cases SET incident_id=i.id FROM i WHERE school_id=$1 AND cases.id=$2`, [...keys, at(0)]);
   expect((await run(5)).decision.reason).toBe("PAUSED");
 });
+
+it("requires scoped absence proof and persists a single safe retry across decisions", async () => {
+  await run();
+  await advanceCase(scope(4), "EXECUTING");
+  await advanceCase(scope(5), "OUTCOME_UNKNOWN");
+  await expect(run(6)).rejects.toThrow("Unsafe outcome retry");
+  await expect(advanceCase(scope(6), "RETRY")).rejects.toThrow("absence proof");
+  const proof = (version: number) => query(`WITH op AS (
+    INSERT INTO operations(school_id,case_id,operation_key,status,created_at)
+    VALUES ($1,$2,$3,'absent',$4) RETURNING id)
+    INSERT INTO evidence(school_id,case_id,source,ref,observed_at,source_revision,value)
+    SELECT $1,$2,'operation_absence','test',$4,'fixture',
+      jsonb_build_object('operationId',id,'caseVersion',$5::int,'absenceConfirmed',true,'safeToRetry',true)
+    FROM op`, [...keys, "test-" + version, at(0),version]);
+  await proof(6);
+  expect(await advanceCase(scope(6), "RETRY")).toMatchObject({ state: "INVESTIGATING", retryUsed: true });
+  expect(await run(7)).toMatchObject({ state: "READY", version: 8 });
+  await advanceCase(scope(8), "EXECUTING");
+  await advanceCase(scope(9), "OUTCOME_UNKNOWN");
+  await proof(10);
+  await expect(advanceCase(scope(10), "RETRY")).rejects.toThrow("Unsafe outcome retry");
+  expect((await advanceCase(scope(10), "HANDOFF")).state).toBe("HANDOFF");
+});
+
+it("only accepts the verified operation and a delivered repair receipt for this learner", async () => {
+  await run();
+  await advanceCase(scope(4), "EXECUTING");
+  await advanceCase(scope(5), "OUTCOME_UNKNOWN");
+  await advanceCase(scope(6), "VERIFYING");
+  await expect(advanceCase(scope(7), "NOTICE_PENDING")).rejects.toThrow("verification");
+  // Synthetic records exercise only the reader. No actual grant, probe or delivery.
+  await query(`WITH op AS (
+    INSERT INTO operations(school_id,case_id,operation_key,status,created_at,completed_at)
+    VALUES ($1,$2,'test','succeeded',$3,$3) RETURNING id)
+    INSERT INTO evidence(school_id,case_id,source,ref,observed_at,source_revision,value)
+    SELECT $1,$2,'lesson_probe','test',$3,'fixture',
+      jsonb_build_object('operationId',id,'caseVersion',7,'learnerId',$4::text,'resourceId',$5::text,
+        'preview',false,'reason','ALLOWED') FROM op`, [...keys, at(0), learner.accountId, a.lessonId]);
+  await advanceCase(scope(7), "NOTICE_PENDING");
+  await expect(advanceCase(scope(8), "CLOSED")).rejects.toThrow("receipt");
+  await query(`INSERT INTO inbox_messages(school_id,case_id,learner_id,purpose,body,created_at,receipt_ref)
+    VALUES ($1,$2,$3,'repair','fixture',$4,'receipt-test')`, [...keys, learner.accountId, at(0)]);
+  await expect(advanceCase(scope(8), "CLOSED")).rejects.toThrow("receipt");
+  await query("UPDATE inbox_messages SET delivered_at=$3 WHERE school_id=$1 AND case_id=$2", [...keys, at(0)]);
+  expect(await advanceCase(scope(8), "CLOSED")).toMatchObject({ state: "CLOSED", version: 9 });
+  await advanceCase(scope(9), "REOPENED");
+  expect(await run(10)).toMatchObject({ state: "HANDOFF", decision: { reason: "GRANT_LIMIT" } });
+});

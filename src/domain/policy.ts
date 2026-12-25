@@ -43,7 +43,11 @@ export type Decision = {
   team?: "billing" | "support"; explanation?: string;
 };
 
-const explanations = {
+const billing = new Set<Reason>(["MISSING_DATA", "STALE_DATA", "PROVIDER_MISMATCH", "ORDER_MISMATCH",
+  "WRONG_AMOUNT", "WRONG_CURRENCY", "CONFLICTING_CAPTURE", "MISSING_CAPTURE_TIME", "DISPUTE",
+  "REFUND", "REFUND_PENDING", "CANCELLED", "RESTRICTED_ACCOUNT", "PAYMENT_FAILED", "PAYMENT_TIMEOUT"]);
+
+const explanations: Partial<Record<Reason, string>> = {
   ALREADY_ACTIVE: "Access is available. Sign in again with the account used for this course.",
   RELEASE_LATER: "This lesson is scheduled for a later date.",
   PREREQUISITE: "Complete the required lesson first.",
@@ -59,22 +63,21 @@ export function evaluatePolicy(input: PolicyInput): Decision {
     const kind = effects[reason];
     const result: Decision = { kind, reason, flags, ruleIds: [...trace, reason, ...flags],
       policyVersion: policy?.version ?? null, evidenceRefs: refs };
-    if (kind === "HOLD") result.team = trace.includes("IDENTITY_VERIFIED") &&
-      !trace.includes("FULL_CAPTURE") && reason !== "UNSUPPORTED_PURCHASE" ? "billing" : "support";
+    if (kind === "HOLD") result.team = billing.has(reason) ? "billing" : "support";
     if (nextCheckAt !== undefined) result.nextCheckAt = nextCheckAt;
-    if (reason in explanations) result.explanation = explanations[reason as keyof typeof explanations];
+    if (explanations[reason]) result.explanation = explanations[reason];
     return result;
   }
   if (input.identity !== "verified" || !input.schoolId || !input.learnerId)
     return decide(input.identity === "mismatch" ? "IDENTITY_MISMATCH" : "IDENTITY_REQUIRED");
-  if (typeof evidence === "object" && (evidence.line.schoolId !== input.schoolId ||
+  if (evidence && typeof evidence === "object" && evidence.line && (evidence.line.schoolId !== input.schoolId ||
       evidence.line.learnerId !== input.learnerId)) return decide("IDENTITY_MISMATCH");
   trace.push("IDENTITY_VERIFIED");
   if (evidence === "ambiguous") return decide("SELECT_ORDER");
   if (evidence === "unsupported") return decide("UNSUPPORTED_PURCHASE");
-  if (evidence === "unavailable" || !line.safeParse(evidence.line).success ||
+  if (!controls || !evidence || typeof evidence !== "object" || !line.safeParse(evidence.line).success ||
       !collection.safeParse(evidence.facts).success || !evidence.evidenceId ||
-      !revision.safeParse(evidence.revision).success || !Number.isSafeInteger(now) ||
+      !revision.safeParse(evidence.revision).success || !Number.isSafeInteger(now) || !Number.isFinite(+new Date(now)) ||
       !policy || !Number.isSafeInteger(policy.version) || policy.version <= 0 ||
       typeof policy.requires_confirmed_job_failure !== "boolean" ||
       !Number.isSafeInteger(controls.freshnessMs) || controls.freshnessMs <= 0 ||
@@ -146,7 +149,7 @@ export function evaluatePolicy(input: PolicyInput): Decision {
   if (now < Date.parse(order.start) || now < Date.parse(rules.releaseAt)) return decide("RELEASE_LATER");
   if (rules.prerequisite) return decide("PREREQUISITE");
   if (enrolment.value === "active") {
-    if (!probe || probe.resourceId !== rules.id || !fresh(probe.checkedAt)) return decide("NO_VERIFIER");
+    if (controls.verifierAvailable !== true || !probe || probe.resourceId !== rules.id || !fresh(probe.checkedAt)) return decide("NO_VERIFIER");
     return decide(probe.reason === "ALLOWED" ? "ALREADY_ACTIVE" : "ACCESS_DENIED");
   }
   if (enrolment.value !== "absent") return decide("MISSING_DATA");
@@ -166,9 +169,10 @@ export function evaluatePolicy(input: PolicyInput): Decision {
       !Number.isFinite(approval.expiresAt) || approval.expiresAt <= now)) return decide("INVALID_APPROVAL", reviews);
   if (reviews.length && (!approval || (!failed && policy.requires_confirmed_job_failure)))
     return decide(reviews[0], reviews.slice(1));
-  if (approval) trace.push("APPROVAL_MATCHED", ...reviews);
-  const graceEnd = Date.parse(captures[0].capturedAt!) + controls.graceMs;
-  if (now < graceEnd) return decide("PROPAGATION_GRACE", [], graceEnd);
+  if (approval) trace.push("APPROVAL_MATCHED");
+  if (!captures[0].capturedAt) return decide("MISSING_CAPTURE_TIME");
+  const graceEnd = Date.parse(captures[0].capturedAt) + controls.graceMs;
+  if (now < graceEnd) return decide("PROPAGATION_GRACE", reviews, graceEnd);
   trace.push("GRACE_ELAPSED");
   return decide(approval ? "APPROVED" : "JOB_FAILED", reviews);
 }

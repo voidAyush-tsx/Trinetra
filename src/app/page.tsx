@@ -32,8 +32,8 @@ export default function Home() {
       </div>
       <nav aria-label="Workspaces" className="mt-7 grid gap-5 md:grid-cols-3">
         {workspaces.map(({ href, name, description, color, icon }) => (
-          <Link key={href} href={href} className="group rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-teal-500 hover:shadow-md lg:p-8">
-            <div className="mb-6 flex items-center justify-between">
+          <Link key={href} href={href} className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:p-6 transition hover:border-teal-500 hover:shadow-md lg:p-8">
+            <div className="mb-3 flex items-center justify-between md:mb-6">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" className={`size-12 rounded-xl p-3 ${color}`}>
                 <path d={icon}/>
               </svg>

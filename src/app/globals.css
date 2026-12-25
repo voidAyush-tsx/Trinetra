@@ -17,7 +17,7 @@
 
 @media (min-width: 48rem) {
   .banner {
-    background: url("/layers.svg") right 4% center / auto 100% no-repeat,
+    background: url("/layers.svg") right 4% center / min(43%, 425px) auto no-repeat,
       linear-gradient(110deg, #e4f5f3 28%, #c7eee8);
   }
 }

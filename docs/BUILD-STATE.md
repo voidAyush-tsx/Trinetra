@@ -1,8 +1,166 @@
 # TRINETRA build state
 
-**Resume at Step 01.** Read [the build contract](TRINETRA.md) and the Step 01
-prompt first. This handoff records Step 00 as of 2026-12-25. Update it after
-each step with actual changes, commands, checks, blockers and the next step.
+**Step 01 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
+and the next numbered prompt before continuing. Step 02 has not started.
+
+## Local start
+
+Use the repository root, Node 24 (see `.nvmrc`) and pnpm 12.16.1.
+On a fresh checkout, install and create a private local `.env` once.
+The Node command generates separate 32-byte session and database secrets
+without printing them. It refuses to overwrite an existing file. This
+checkout already has both secrets in its ignored `.env`. Keep that file
+paired with the PostgreSQL volume across restarts.
+
+```bash
+pnpm install --frozen-lockfile
+node --input-type=module <<'JS'
+import { randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+const template = readFileSync('.env.example','utf8');
+writeFileSync('.env', template.replace(/^(SESSION_SECRET|POSTGRES_PASSWORD)=$/gm,
+  key => key + randomBytes(32).toString('hex')), { flag: 'wx', mode: 0o600 });
+JS
+```
+
+**Terminal 1** starts PostgreSQL and the app at http://127.0.0.1:3000.
+
+```bash
+docker compose up -d --wait db
+pnpm db:setup
+pnpm dev
+```
+
+**Terminal 2** runs the idle worker. Stop each foreground process with
+Ctrl+C. Use `docker compose stop db` to stop the database and retain its data.
+
+```bash
+pnpm worker
+```
+
+**This host** has Node 26 and no Compose plugin. For these checks, Node
+24.24.0 and the checksum-verified standalone Docker Compose v5.8.1 were
+installed under a temporary directory. While it exists, run the following
+in both Bash terminals first and replace `docker compose` with
+`"$T/docker-compose-linux-x86_64"`. For a permanent setup, select Node 24
+in your version manager and install the Docker Compose plugin.
+
+```bash
+export T=/tmp/trinetra-YlWAmV3l
+export PATH="$T/node_modules/.bin:$PATH" NEXT_TELEMETRY_DISABLED=1
+```
+
+**Without Docker**, point `DATABASE_URL` and `TEST_DATABASE_URL` in `.env`
+at a local PostgreSQL 16 instance. Skip the Compose commands. Use plain
+`postgresql://` URLs with a loopback host, no query parameters, and distinct
+simple database names for synthetic data. The dev database must exist.
+The test role needs access to the dev database (or `postgres` on a separate
+server) and CREATEDB if the test database is absent. Alternatively supply
+both databases pre-created. Setup never drops or replaces a database.
+
+## Implementation
+
+- One root App Router project. `package.json`, `pnpm-lock.yaml`,
+  `pnpm-workspace.yaml` (esbuild install only), `.nvmrc`, TypeScript,
+  Next, ESLint, PostCSS, Vitest and Playwright configs define the toolchain.
+  Next dev generated `AGENTS.md`. The existing ignore rules now also exclude
+  Playwright output.
+- `src/app` and `public/layers.svg` provide the home page, Learn, Support
+  and Operations previews. Unavailable features are labelled. Only boolean
+  configuration flags feed the mode display. The two Node GET routes are
+  `/api/health` and `/api/ready`. Neither returns connection details.
+- `.env.example`, `compose.yaml`, `scripts/setup-db.ts` and `src/server`
+  provide validated local settings and a lazy five-connection pool per
+  process. PostgreSQL listens on 127.0.0.1:5433 with a named volume.
+  `APP_ENV=local` uses `trinetra_dev`. `APP_ENV=test` selects
+  `trinetra_test`. Production environments, live modes and equal database
+  names are rejected. Restart processes after changing settings.
+- `src/worker/main.ts` explicitly loads env with `@next/env`, checks the
+  database, backs off from 1 to 30 seconds when idle and closes the pool on
+  shutdown. No queue or business operations run.
+- Payments and model modes default to `fixture`. The optional modes
+  `razorpay_test` and `openai` validate their respective keys only.
+  No provider adapters, credentials or calls are needed. The clock is
+  system-only and demo controls default to off.
+- `tests/unit`, `tests/integration` and `tests/e2e` cover configuration,
+  database behavior and workspace navigation respectively.
+
+### Verified versions
+
+`pnpm list --depth 0` reported Next.js, @next/env and eslint-config-next
+16.5.3, React and React DOM 19.3.1, server-only 0.0.1, pg 8.23.1, Zod 4.6.7,
+Tailwind and @tailwindcss/postcss 4.3.5, TypeScript 6.0.3, ESLint 9.39.5,
+tsx 4.23.16, Vitest 4.1.12 and Playwright 1.66.1. ESLint 9 matches the
+React, import and JSX accessibility plugins' peer ranges. Docker Engine
+29.9.2 ran PostgreSQL 16.16 from `postgres:16`.
+
+## Acceptance
+
+| Status | Observations |
+| --- | --- |
+| PASS | Frozen install under Node 24, lint, strict typecheck and production build with blank DB URLs and session secret. Turbopack needed local port access for PostCSS and a fresh build cache after a sandbox denial. |
+| PASS | Compose health check, setup twice (created, then already present), both databases confirmed. Worker reported ready heartbeats and stopped cleanly on Ctrl+C. |
+| PASS | 20 unit tests, 2 real PostgreSQL integration tests including rollback and connection reuse, 1 Chromium navigation test. No skips. |
+| PASS | Dev and production curl checks returned 200 for both routes. With an isolated unreachable test URL, health returned 200 and ready returned 503 in 66 ms. |
+| PASS | Manual visual inspection at 390, 768 and 1280 px. The tablet artwork no longer overlaps the text. The fixture labels and unavailable previews are visible. |
+| BLOCKED | System `docker compose version` is unavailable. The standalone binary ran the requested service successfully. No Step 01 acceptance check remains blocked. |
+| NOT RUN | Separate non-Docker installation, external providers, real customer or financial operations, later steps and deployment. The only simulated outage used a process-local URL override. |
+
+The app, worker and Compose database were stopped after checks. The
+volume and ignored local settings remain. Starting HEAD was `29b5661`.
+During verification, `main` and the local `origin/main` reference advanced
+to `ba52e93` outside this work session. That commit contains the initial
+scaffold. No Git write commands were run by the assistant. Check the working
+tree before continuing.
+
+### Reproduce the checks
+
+Start the database first. Stop the dev server before Playwright, which
+starts its own fixture server on 3100. Install Chromium once if absent.
+
+```bash
+pnpm list --depth 0
+pnpm db:setup
+pnpm db:setup
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+pnpm exec playwright install --only-shell --no-remove chromium
+pnpm test:e2e
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= pnpm build
+git diff --check
+git diff --cached --check
+```
+
+With `pnpm dev` running, check liveness and readiness from another shell.
+
+```bash
+curl -fsS -w ' %{http_code}\n' http://127.0.0.1:3000/api/health
+curl -fsS -w ' %{http_code}\n' http://127.0.0.1:3000/api/ready
+```
+
+After building, stop dev and run these two production servers in separate
+shells. The unreachable URL applies only to the second process.
+
+```bash
+pnpm start
+APP_ENV=test TEST_DATABASE_URL=postgresql://127.0.0.1:1/unreachable pnpm start --port 3101
+```
+
+```bash
+for port in 3000 3101; do
+  for route in health ready; do
+    curl -sS -w " $port/$route %{http_code} %{time_total}s\n" "http://127.0.0.1:$port/api/$route"
+  done
+done
+```
+
+---
+
+## Archived Step 00 handoff
+
+The remaining sections describe the pre-scaffold checkout and its historical checks.
 
 ## Repository map
 

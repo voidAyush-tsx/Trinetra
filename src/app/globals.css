@@ -21,3 +21,18 @@
       linear-gradient(110deg, #e4f5f3 28%, #c7eee8);
   }
 }
+
+@layer components {
+  .eyebrow {
+    @apply text-xs font-bold uppercase tracking-[0.16em] text-teal-800;
+  }
+  .action {
+    @apply inline-flex items-center gap-3 rounded-xl bg-teal-800 px-5 py-3 text-sm font-bold text-white transition hover:bg-teal-900;
+  }
+  .surface {
+    @apply rounded-3xl border border-slate-200 bg-white p-6 shadow-xs sm:p-10;
+  }
+  .back-link {
+    @apply inline-block font-semibold text-teal-800 hover:underline;
+  }
+}

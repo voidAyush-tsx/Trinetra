@@ -3,6 +3,9 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { getDemoModes } from "@/server/config";
 import { getClock, localTime } from "@/server/clock";
+import { headers } from "next/headers";
+import { viewer } from "@/server/auth-request";
+import { demoEnabled } from "@/server/local";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,6 +16,8 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   await connection();
   const modes = getDemoModes();
+  const account = await viewer();
+  const showPicker = demoEnabled(await headers());
   const settings = [
     ...(modes.fixedClock ? [["Demo time", localTime(getClock().now())]] : []),
     ["Payments", modes.fixturePayments ? "Fixture" : "Razorpay test configured"],
@@ -24,7 +29,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en">
       <body>
         <header className="border-b border-slate-200 bg-white">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-10">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-10">
             <Link href="/" className="flex items-center gap-2 text-2xl font-bold tracking-tight">
               <svg aria-hidden="true" viewBox="0 0 40 40" className="size-10" fill="none">
                 <path d="M3 22Q20 1 37 22Q20 43 3 22Z" stroke="#0d716f" strokeWidth="3.5"/>
@@ -34,9 +39,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               Trinetra
               <span className="ml-2 hidden border-l border-slate-300 pl-4 text-sm font-medium tracking-normal text-slate-600 sm:inline">Team Avid</span>
             </Link>
-            <span className="rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-900">
-              {modes.testEnvironment ? "Test" : "Local"} · Synthetic data
-            </span>
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-900">
+                {modes.testEnvironment ? "Test" : "Local"} · Synthetic data
+              </span>
+              {account ? (
+                <form method="post" action="/auth/sign-out" className="flex items-center gap-4 text-sm">
+                  <span className="font-semibold">{account.label}</span>
+                  <input type="hidden" name="csrf" value={account.logoutToken} />
+                  <button className="cursor-pointer font-bold text-teal-800 hover:underline">Sign out</button>
+                </form>
+              ) : showPicker && <Link href="/demo" prefetch={false} className="action">Demo sign-in</Link>}
+            </div>
           </div>
         </header>
         <main className="mx-auto max-w-6xl px-5 py-9 sm:px-10 sm:py-14">

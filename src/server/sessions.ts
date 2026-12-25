@@ -39,7 +39,7 @@ export async function resolveSession(token?: string) {
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const row = await transaction(client => sessionAccount(client, school.schoolId, digest("session", token)));
   if (!row) return null;
-  return { schoolId: row.school_id, accountId: row.account_id, role: row.role, label: row.ref };
+  return { sessionId: row.session_id, schoolId: row.school_id, accountId: row.account_id, role: row.role, label: row.ref };
 }
 
 export type Session = NonNullable<Awaited<ReturnType<typeof resolveSession>>>;

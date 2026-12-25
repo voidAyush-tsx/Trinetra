@@ -1,7 +1,131 @@
 # TRINETRA build state
 
-**Step 02 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
-and the next numbered prompt before continuing. Step 03 has not started.
+**Step 03 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
+and the next numbered prompt before continuing. Step 04 has not started.
+
+## Run the learner demo
+
+Use Node 24 and pnpm 12.16.1 in the repository root. For first-time setup,
+see [Local start](#local-start). Keep the ignored local settings. With the
+existing test database, the following launcher migrates and seeds without
+resetting evidence. Use one Next dev process per checkout.
+
+```bash
+docker compose up -d --wait db
+pnpm db:setup
+pnpm demo
+```
+
+On this machine, the temporary Step 01 tools still worked. If needed,
+use these Bash commands instead of the system Node and Compose commands.
+
+```bash
+export T=/tmp/trinetra-YlWAmV3l
+export PATH="$T/node_modules/.bin:$PATH" NEXT_TELEMETRY_DISABLED=1
+"$T/docker-compose-linux-x86_64" up -d --wait db
+pnpm db:setup
+pnpm demo
+```
+
+1. Open http://127.0.0.1:3000/demo using the exact configured origin.
+   Select **learner-17** and check Lesson 1 in SQL Basics. The canonical
+   fixture has no enrolment. The support link passes an untrusted hint
+   only. The support page ignores it and remains a placeholder.
+2. Open the same URL in a separate private browser context and select
+   **learner-18**. The two sessions stay independent. Both learners are
+   locked in the preserved seed. Only the disposable browser tests create
+   an allowed fixture. There is no grant control.
+3. Sign out in one window and refresh the other. Staff sign-ins go to
+   `/ops`. Operators can read School A cases. Managers can additionally
+   read proposals. There are no approval or repair actions.
+
+## Step 03 implementation
+
+- `.env.example`, `package.json`, `src/server/config.ts`, `local.ts` and
+  `src/proxy.ts` gate the demo. `ENABLE_DEMO_SIGN_IN` defaults to false,
+  separate from fault controls. `pnpm demo` explicitly opts in on the local
+  development server with the fixed test clock. An ordinary local dev run
+  requires the flag and a seeded dev DB. Only loopback is supported.
+  Hosted/production builds cannot enable the picker. The origin must match
+  the browser, including port. Do not publish or forward the demo.
+- `src/app/demo`, `src/app/auth`, `src/server/auth-request.ts`,
+  `sessions.ts` and `queries.ts` use a fixed School A account list,
+  exact-origin POSTs and signed CSRF values bound to an HttpOnly login
+  challenge or the current session. A login replaces the previous session.
+  Only a keyed hash of each random 32-byte token is stored. The cookie
+  uses HttpOnly, SameSite Strict and Secure on HTTPS. PostgreSQL wall time
+  enforces the one-hour expiry. Sign-out revokes the session and clears
+  the cookie. The account, role and school are read from the database.
+- `src/server/permissions.ts` and `lesson.ts` implement the permission
+  decision and internal, read-only `probeLesson`. It rechecks a bound
+  learner session and fetches fresh committed data for the exact protected
+  lesson. The probe returns the actual resource ID, reason and check time.
+  Invalid targets yield no resource. Session expiry, role mismatch, preview,
+  hidden content, explicit blocks and ambiguous terms cannot prove access.
+  The single-course fixture uses cohort C. With no prerequisite completion
+  source, a required prerequisite fails closed.
+- `src/app/learn`, `src/app/ops`, `src/server/staff.ts`, the home page,
+  layout and global styles provide the learner and read-only staff views.
+  Only an allowed server render includes the original SQL example. There
+  is no public probe, impersonation route or separate content endpoint.
+- `tests/unit/permissions.test.ts`, `tests/e2e/access.spec.ts`,
+  `tests/e2e/run.ts` and `playwright.config.ts` exercise the boundary.
+  Use `pnpm test:e2e` so the app and test process share a fresh, disposable
+  test schema. The runner removes only its generated schema. Neither the
+  migrations nor the dependency lockfile changed.
+
+## Step 03 checks
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+pnpm test:e2e
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= pnpm build
+git diff --check
+git diff --cached --check
+```
+
+| Status | Result |
+| --- | --- |
+| PASS | Lint, strict typecheck, 26 unit tests, 12 real PostgreSQL tests, 5 Chromium tests and production build. No skips. |
+| PASS | Session rotation and revocation, hashed storage, invalid origins and CSRF, arbitrary account fields, learner/staff isolation, manager-only proposals and school scoping. |
+| PASS | Direct HTML and React Server Component responses contained the lesson marker only when allowed. The independent read agreed for both learners, staff, wrong tenant, hidden lesson, active enrolment and explicit denial. Anonymous and signed-out direct reads returned 404. Dynamic lesson responses had no-store and the built static assets contained no lesson marker. |
+| PASS | Production-mode picker GET returned 404 and login POST returned 403 with the sign-in flag on. Liveness and readiness returned 200. |
+| BLOCKED in original checkout | The existing Next dev process on port 3000 held the checkout lock. Browser checks ran on an isolated copy with matching sources, tests, migration files, package manifest and lockfile. The original server and PostgreSQL remained running. |
+| NOT RUN | HTTPS transport, deployment to a hosted platform, third-party providers, customer actions, financial operations and later workflows. All identities and access fixtures were synthetic. |
+
+**Manual verification** used `PORT=3001 APP_ORIGIN=http://127.0.0.1:3001 pnpm demo`.
+The picker, locked SQL Basics card and lesson were checked in Chromium at
+1100 and 390 px. Sign-out returned to the home page. A screenshot taken
+during hydration temporarily changed an input's caret style. Repeating
+after hydration without that change produced no browser warnings or errors.
+The persistent seed still had zero enrolments and no new migrations.
+
+To reproduce the separate production gate check after building, run the
+server and then use another terminal for curl.
+
+```bash
+APP_ORIGIN=http://127.0.0.1:3102 ENABLE_DEMO_SIGN_IN=true pnpm start --port 3102
+# Separate terminal
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3102/demo
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'Origin: http://127.0.0.1:3102' -d 'slot=one' http://127.0.0.1:3102/auth/sign-in
+curl -fsS http://127.0.0.1:3102/api/health
+curl -fsS http://127.0.0.1:3102/api/ready
+```
+
+The temporary servers were stopped. The starting HEAD was `3ebcba5`
+with an existing modified Step 02 handoff. During the work, local
+`main` and `origin/main` advanced to `da7e9fe` outside the assistant's
+commands. No Git writes were issued by the assistant. Check the tree
+before continuing.
+
+---
+
+## Archived Step 02 handoff
+
+The following sections describe the Step 02 baseline.
 
 ## Step 02 local start
 

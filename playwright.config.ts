@@ -8,6 +8,7 @@ export default defineConfig({
     command: "pnpm dev --port 3100",
     url: `${baseURL}/api/health`,
     env: {
+      ENABLE_DEMO_SIGN_IN: "true", NODE_OPTIONS: "",
       APP_ENV: "test", CLOCK_MODE: "fixture", APP_ORIGIN: baseURL,
       MODEL_MODE: "fixture", PAYMENTS_MODE: "fixture", ENABLE_DEMO_CONTROLS: "false",
     },

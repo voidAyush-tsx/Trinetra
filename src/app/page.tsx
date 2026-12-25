@@ -26,7 +26,7 @@ export default function Home() {
           <p className="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-teal-800">Workspace preview</p>
           <h1 className="text-4xl font-bold tracking-tight lg:text-5xl">Welcome to Trinetra</h1>
           <p className="mt-4 max-w-md text-base leading-7 text-slate-700 sm:text-lg">
-            Choose a workspace to explore. Course access, support requests and case reviews are currently unavailable.
+            Open your courses, get help with lesson access or review cases for your school.
           </p>
         </div>
       </div>

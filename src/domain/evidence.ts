@@ -94,3 +94,18 @@ export const result = z.discriminatedUnion("kind", [
     observedAt: instant, snapshot }),
 ]);
 export type Investigation = z.infer<typeof result>;
+
+export function candidate(item: Attempt) {
+  return item.captured || item.capturedAt !== null || item.status === "captured" || item.status === "refunded";
+}
+
+export function correlatedFailures(facts: Collection, time: string) {
+  const { jobs, details } = facts;
+  if (jobs.kind === "unknown" || details.length !== 1 || details[0].kind !== "known") return 0;
+  const payment = details[0].value;
+  const capturedAt = payment.capturedAt;
+  if (!payment.captured || payment.status !== "captured" || !capturedAt) return 0;
+  return jobs.value.filter(job =>
+    job.paymentId === payment.id && job.status === "failed" && job.failure &&
+    job.receivedAt >= capturedAt && job.occurredAt >= job.receivedAt && job.occurredAt <= time).length;
+}

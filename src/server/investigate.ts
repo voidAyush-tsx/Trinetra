@@ -2,8 +2,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
-  attempt, collection, learnerSession, reference, request, result, snapshot,
-  type Attempt, type Collection, type Investigation, type Line, type Reason,
+  attempt, candidate, correlatedFailures, collection, learnerSession, reference, request, result, snapshot,
+  type Collection, type Investigation, type Line, type Reason,
 } from "../domain/evidence";
 import { readJobHistory } from "./adapters/jobs";
 import { fetchPayment, listPaymentsForOrder, matchesAccount } from "./adapters/payments";
@@ -13,17 +13,13 @@ import { checked, fingerprint, now, safeRef } from "./adapters/shared";
 import { lessonOne } from "./lesson";
 import type { Session } from "./sessions";
 
-function candidate(item: Attempt) {
-  return item.captured || item.capturedAt !== null || item.status === "captured" || item.status === "refunded";
-}
-
 async function paymentEvidence(line: Line) {
   const payments = await listPaymentsForOrder(line);
   const candidates = payments.kind === "known" ? payments.value.items.filter(candidate) : [];
   return { payments, details: await Promise.all(candidates.map(fetchPayment)) };
 }
 
-async function collect(line: Line) {
+async function collect(line: Line, freshnessMs: number) {
   const [gateway, enrolment, risk, lesson, jobs] = await Promise.all([
     paymentEvidence(line), readEnrolment(line), readRisk(line), readLessonRules(line), readJobHistory(line),
   ]);
@@ -31,22 +27,11 @@ async function collect(line: Line) {
   const time = now();
   if (facts.risk.kind === "known") {
     const age = Date.parse(time) - Date.parse(facts.risk.observedAt);
-    if (age < 0 || age > 30_000) {
+    if (age < 0 || age > freshnessMs) {
       facts.risk = { kind: "unknown", source: "risk", reason: "STALE", checkedAt: time };
     }
   }
   return facts;
-}
-
-function correlatedFailures(facts: Collection, time: string) {
-  const { jobs, details } = facts;
-  if (jobs.kind === "unknown" || details.length !== 1 || details[0].kind !== "known") return 0;
-  const payment = details[0].value;
-  const capturedAt = payment.capturedAt;
-  if (!payment.captured || payment.status !== "captured" || !capturedAt) return 0;
-  return jobs.value.filter(job =>
-    job.paymentId === payment.id && job.status === "failed" && job.failure &&
-    job.receivedAt >= capturedAt && job.occurredAt >= job.receivedAt && job.occurredAt <= time).length;
 }
 
 // This describes the observed situation only. It never authorizes a write.
@@ -129,15 +114,15 @@ function summarize(line: Line, facts: Collection, time: string) {
 const ownedCase = `FROM cases c
   JOIN accounts a ON a.school_id=c.school_id AND a.id=c.learner_id AND a.role='learner'
   JOIN sessions s ON s.school_id=c.school_id AND s.account_id=c.learner_id AND s.id=$4
-  WHERE c.school_id=$1 AND c.id=$2 AND c.learner_id=$3 AND c.state='open' AND c.closed_at IS NULL
+  WHERE c.school_id=$1 AND c.id=$2 AND c.learner_id=$3 AND c.closed_at IS NULL
     AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()`;
 
-const unavailable = () => result.parse({ kind: "unavailable", reason: "MISSING_DATA" });
-const signIn = () => result.parse({ kind: "sign_in" });
+const unavailable = () => ({ kind: "unavailable", reason: "MISSING_DATA" } as const);
+const signIn = () => ({ kind: "sign_in" } as const);
 const choiceFor = (line: Line) => fingerprint([line.schoolId, line.learnerId, line.lineId]);
 
 // Server integration entry point. Session comes from resolveSession, never request JSON.
-export async function investigate(session: Session | null, input: z.input<typeof request>): Promise<Investigation> {
+export async function readInvestigation(session: Session | null, input: z.input<typeof request>, freshnessMs: number) {
   const who = learnerSession.safeParse(session);
   const args = request.safeParse(input);
   if (!who.success || who.data.schoolId !== lessonOne.schoolId) return signIn();
@@ -155,23 +140,37 @@ export async function investigate(session: Session | null, input: z.input<typeof
     const eligible = orders.value.filter(l => !trusted.id || l.lineId === trusted.id);
     const selected = eligible.filter(l => !choice || choiceFor(l) === choice);
     if (selected.length !== 1) {
-      return result.parse({ kind: "select_order", choices: eligible.map(l => ({
+      return { kind: "select_order" as const, choices: eligible.map(l => ({
         choice: choiceFor(l), label: safeRef("order", l.orderRef),
-      })) });
+      })) };
     }
     const line = selected[0];
-    if (line.lineCount !== 1 || line.courseId !== lessonOne.courseId) return unavailable();
+    if (line.lineCount !== 1 || line.courseId !== lessonOne.courseId) return { kind: "unsupported" } as const;
 
-    const facts = await collect(line);
+    const facts = await collect(line, freshnessMs);
     const observedAt = now();
     const { value, revision } = summarize(line, facts, observedAt);
+    return { kind: "collected" as const, line, facts, orderCheckedAt: orders.observedAt, observedAt, value, revision };
+  } catch {
+    return unavailable();
+  }
+}
+
+export async function investigate(session: Session | null, input: z.input<typeof request>): Promise<Investigation> {
+  const read = await readInvestigation(session, input, 60_000);
+  if (read.kind === "unsupported") return unavailable();
+  if (read.kind !== "collected") return result.parse(read);
+  if (!session) return signIn();
+  const { line, observedAt, value, revision } = read;
+  const scope = [session.schoolId, input.caseId, session.accountId, session.sessionId];
+  try {
     const evidenceId = randomUUID();
     const output = result.parse({ kind: "investigated", evidenceId, fingerprint: revision, observedAt, snapshot: value });
     // Revalidate scope and session at the only write, including any concurrent trusted match.
     const written = await checked(client => client.query(`
       INSERT INTO evidence(school_id,id,case_id,source,ref,observed_at,source_revision,value)
       SELECT c.school_id,$5,c.id,'investigation',$6,$7,$8,$9 ${ownedCase}
-      AND (c.trusted_order_line_id IS NULL OR c.trusted_order_line_id=$10)
+      AND c.state='open' AND (c.trusted_order_line_id IS NULL OR c.trusted_order_line_id=$10)
       AND EXISTS (SELECT 1 FROM order_lines l WHERE l.school_id=c.school_id AND l.learner_id=c.learner_id
                   AND l.id=$10 AND l.order_id=$11 AND l.course_id=$12)`,
     [...scope, evidenceId, value.line, observedAt, revision, value, line.lineId, line.orderId, line.courseId]));

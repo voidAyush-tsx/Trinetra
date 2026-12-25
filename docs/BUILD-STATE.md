@@ -1,7 +1,138 @@
 # TRINETRA build state
 
-**Step 03 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
-and the next numbered prompt before continuing. Step 04 has not started.
+**Step 04 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
+and the next numbered prompt before continuing. Step 05 has not started.
+
+## Run the evidence investigation
+
+Use Node 24 and pnpm 12.16.1. See [Local start](#local-start) for fresh
+checkout setup and [Run the learner demo](#run-the-learner-demo) for the
+existing UI. Step 04 adds a server integration function and a direct
+PostgreSQL test. There is no new UI, agent or HTTP endpoint.
+
+```bash
+# On this host, use the temporary Node 24 and standalone Compose from Step 01
+export T=/tmp/trinetra-YlWAmV3l
+export PATH="$T/node_modules/.bin:$PATH" NEXT_TELEMETRY_DISABLED=1
+"$T/docker-compose-linux-x86_64" up -d --wait db
+pnpm db:setup
+pnpm exec vitest run tests/integration/investigate.test.ts --reporter=verbose
+```
+
+The test creates a random schema in the verified test DB for each scenario,
+runs existing migrations and fixtures, and signs in using the local session
+service. It associates evidence with the single open case-041 in School A.
+The test reads back the stored snapshot, prints a redacted example, and
+removes only its disposable schema. The persistent demo is unchanged.
+PostgreSQL was already running for the Step 04 checks.
+
+## Step 04 implementation
+
+- `src/domain/evidence.ts` defines strict Zod contracts for known and
+  unknown facts, normalized payments, selection, classification and the
+  minimized snapshot. Unknown data never supplies a successful value.
+- `src/server/adapters/school.ts` verifies the active session, learner,
+  school and order ownership, issues immutable line references and reads
+  enrolment and lesson rules. A confirmed absence is a known value.
+  `risk.ts` reads current flags and cancellation. `jobs.ts` correlates
+  school, order, line, course, webhook, job and event chronology.
+- `src/server/adapters/payments.ts` uses the seeded fixture gateway. Full
+  reads require a reference issued from the bound order's attempt list.
+  The pilot accepts complete lists of up to ten attempts. Overflow is
+  incomplete evidence. Failed attempts remain separate. Razorpay Test Mode
+  is a future provider implementation and currently yields unknown evidence.
+- `src/server/adapters/shared.ts` bounds each SQL statement to 750 ms
+  and each source lookup to 1.8 seconds. References outside the short
+  synthetic label format are hashed before display.
+- `src/server/investigate.ts` exports
+  `investigate(session, { caseId, courseHint?, choice? })`. Pass the
+  server-resolved session from `resolveSession`. The course hint can only
+  filter owned records. Ambiguity returns scoped selection keys, which are
+  checked again against the owned list. Multi-line and out-of-pilot
+  courses are unsupported. No price-only lookup is available.
+- Payment attempts, risk, enrolment, lesson rules and jobs are read in
+  parallel. Possible captures receive a detail read. Missing, future-dated
+  or over-30-second-old risk observations cannot establish clear risk.
+  The classification is a diagnosis only. A successful webhook
+  acknowledgement alone is insufficient for `JOB_FAILED`.
+- The sole investigation write is a scoped insert into `evidence` after
+  rechecking the open case, session and line ownership. `source_revision`
+  stores a SHA-256 fingerprint over the selected line, consequential
+  facts and outcome. `observed_at` and the random evidence ID stay outside
+  that fingerprint. No case state, ownership, policy, approval, operation,
+  access, payment, task or notification changes are made.
+- `tests/unit/evidence.test.ts` and `tests/integration/investigate.test.ts`
+  add the checks below. No migrations, dependencies or previous application
+  files needed changes for Step 04.
+
+## Step 04 acceptance
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+pnpm test:e2e
+pnpm exec vitest run tests/integration/investigate.test.ts --reporter=verbose -t "canonical open case"
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= pnpm build
+git diff --check
+git diff --cached --check
+```
+
+| Status | Result |
+| --- | --- |
+| PASS | Lint, strict typecheck, production build, 29 unit, 23 PostgreSQL integration and 5 Chromium tests. The full suites had no skips. The additional filtered command ran one snapshot test only. |
+| PASS | Canonical failed job, missing job despite HTTP 200, delayed events, same-price isolation, wrong tenant, revoked session, ambiguous selection, multi-line exclusion and unbound payment references. |
+| PASS | Two captures, failed attempts, incomplete pagination, authorised-only, inconsistent capture, merchant/mode/order mismatch, wrong currency or amount, partial refund, absent refund field and conflicting details. |
+| PASS | A PostgreSQL lock forced a real risk timeout. Stale risk, fresh flags, future lesson release, active enrolment and independent denial were also checked. |
+| PASS | Canonical before/after checksums matched across all non-evidence tenant tables in both schools. School B received no evidence. A one-minute reread changed the observation time without changing the revision. A new job or changed financial value changed it. |
+| BLOCKED in original checkout only | The existing Next dev process held the checkout lock. Playwright ran on a temporary copy verified by diff against the source, tests, manifest, lockfile, configs and migrations. The existing server was left intact. No Step 04 acceptance check remains blocked. |
+| NOT RUN | Razorpay or model calls, customer contact, real financial operations, policy authorization, remediation, deployment and later steps. The gateway and school records were synthetic. Malformed, conflicting, delayed and stale observations were simulated in isolated tests. |
+
+### Manual verification and redacted snapshot
+
+The canonical test read back the stored row for case-041. The capture was
+INR 249900 paise. Lesson 1 was published, non-preview and due, with no
+enrolment. The HTTP 200 acknowledgement and worker failure were two
+different facts. The following excerpt omits technical IDs and payloads.
+
+```json
+{
+  "reason": "JOB_FAILED",
+  "line": "line-88",
+  "captures": 1,
+  "failedAttempts": [],
+  "enrolment": "absent",
+  "risk": { "flagged": false, "cancelled": false },
+  "jobs": { "total": 1, "correlatedFailures": 1, "acknowledgement": 200 },
+  "capture": {
+    "status": "captured", "captured": true, "amount": 249900, "currency": "INR",
+    "amountRefunded": 0, "refundPending": false, "disputed": false
+  }
+}
+```
+
+| Source | Known record reference |
+| --- | --- |
+| orders | line-88 |
+| payments | order-88 |
+| payment | pay-88 |
+| risk | order-88 |
+| enrolment | line-88 |
+| lesson | lesson-1 |
+| jobs | job-88 |
+
+Observed revision
+`72e37414f97358922a01253425ebec7b8c2e15f84c05cee229fa2d136945a2c8`.
+
+Initial HEAD was `da7e9fe` with pending Step 03 work. During this session
+local `main` and `origin/main` advanced through `95f10d8` and `59689ab`
+outside the assistant's commands. No Git writes were issued by the
+assistant. Preserve the current checkout and recheck its status.
+
+---
+
+## Archived Step 03 handoff
 
 ## Run the learner demo
 

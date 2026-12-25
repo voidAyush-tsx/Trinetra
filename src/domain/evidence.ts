@@ -78,6 +78,10 @@ export const snapshot = z.strictObject({
   reason, line: recordRef, sources: z.array(reference).max(16),
   failedAttempts: z.array(recordRef).max(10), captures: z.int().nonnegative().nullable(),
   enrolment: enrolment.nullable(), risk: risk.nullable(),
+  rules: z.strictObject({ published: z.boolean(), preview: z.boolean(), releaseAt: instant,
+    blocked: z.boolean(), prerequisite: z.boolean() }).nullable(),
+  jobs: z.strictObject({ total: z.int().nonnegative(), correlatedFailures: z.int().nonnegative(),
+    acknowledgement: z.int().nullable() }).nullable(),
   capture: payment.pick({ status: true, captured: true, amount: true, currency: true,
     amountRefunded: true, refundPending: true, disputed: true }).nullable(),
 });

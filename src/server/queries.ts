@@ -73,8 +73,8 @@ export async function lessonFacts(client: PoolClient, learner: Learner, lessonId
 }
 
 export async function sessionAccount(client: PoolClient, schoolId: string, tokenHash: string) {
-  return (await client.query<{ account_id: string; role: "learner" | "operator" | "manager" }>(`
-    SELECT s.account_id, a.role FROM sessions s
+  return (await client.query<{ school_id: string; account_id: string; ref: string; role: "learner" | "operator" | "manager" }>(`
+    SELECT s.school_id, s.account_id, a.ref, a.role FROM sessions s
     JOIN accounts a ON a.school_id = s.school_id AND a.id = s.account_id
     WHERE s.school_id = $1 AND s.token_hash = $2 AND s.revoked_at IS NULL
       AND s.expires_at > clock_timestamp()`, [schoolId, tokenHash])).rows[0] ?? null;

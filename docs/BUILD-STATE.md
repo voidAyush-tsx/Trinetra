@@ -1,7 +1,161 @@
 # TRINETRA build state
 
-**Step 01 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
-and the next numbered prompt before continuing. Step 02 has not started.
+**Step 02 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
+and the next numbered prompt before continuing. Step 03 has not started.
+
+## Step 02 local start
+
+Use Node 24, pnpm 12.16.1 and PostgreSQL 16. For initial installation,
+secret generation, the standalone Compose fallback or local PostgreSQL
+URLs, see [Local start](#local-start). No dependency or lockfile changes.
+
+```bash
+docker compose up -d --wait db
+pnpm db:setup
+pnpm db:migrate
+pnpm db:seed
+```
+
+The default target is the development DB. To reproduce the January case,
+use **Terminal 1** for the following command instead of a normal dev
+server. It migrates and seeds the test DB, forces both providers to
+fixture mode, sets the fixed clock and starts Next.js on loopback.
+
+```bash
+pnpm demo
+```
+
+**Terminal 2** can run the idle worker with the same settings.
+
+```bash
+APP_ENV=test CLOCK_MODE=fixture PAYMENTS_MODE=fixture MODEL_MODE=fixture pnpm worker
+```
+
+The demo displays 15 Jan 2027, 12:00 IST (06:30 UTC). The default
+`pnpm dev` and `pnpm worker` still use system time. The fixed clock is
+restricted to test mode with both providers set to fixture. No incoming
+request can configure it. Session expiry always uses PostgreSQL wall time.
+The three workspace previews remain unavailable. There is no resolution
+controller, real payment processing, model call or automatic repair.
+
+## Step 02 files and invariants
+
+- `db/migrations/001_domain.sql` and `002_workflow.sql` define the school,
+  accounts, sessions, learning, purchase, policy, access and workflow data.
+  IDs are internal UUIDs. Public refs can repeat in another school.
+  Amounts are integer paise and instants are `timestamptz`.
+- `src/server/migrations.ts`, `scripts/database.ts` and `package.json`
+  add the migration, seed and demo commands. Each migration rechecks
+  `schema_migrations` under a transaction advisory lock. The SQL and
+  history row commit together. Append numbered files from 003 onwards.
+  Never modify applied files. A checksum or filename mismatch stops the run.
+- `src/server/fixtures.ts` creates both schools atomically with deterministic
+  UUIDs. Existing fixture schools are skipped in full. Rerunning seed
+  preserves prior evidence and any later state. It does not reset a demo.
+- `src/server/queries.ts` reads scoped purchase candidates, jobs, policy,
+  lesson facts, sessions, events and counts. It records bounded evidence
+  and sets approval deadlines and task times using the injected clock.
+  `src/server/clock.ts`, `config.ts` and `src/app/layout.tsx` implement
+  the clock guard and Asia/Kolkata display.
+- An open case has no entitlement key until a trusted match links its
+  learner to the original line. One open matched case per school and line
+  is enforced, with duplicate reports stored separately in `case_triggers`.
+  Case events use a serialized per-case counter. The original line binds
+  the grant to its school, learner, course, cohort and exact half-open term.
+  A permission override records a separate denial even with an active grant.
+- `tests/unit/clock.test.ts`, `tests/integration/persistence.test.ts`,
+  `tests/e2e/workspaces.spec.ts` and `playwright.config.ts` cover the new
+  behavior. Each persistence test creates its own random schema in the
+  verified test DB, sets a transaction-local search path and removes only
+  that schema. No database or persistent demo tables are dropped.
+
+## Step 02 acceptance
+
+The following checks used Node 24.24.0, PostgreSQL 16.16, pg 8.23.1,
+Vitest 4.1.12 and Playwright 1.66.1. The Step 01 standalone Compose
+binary was still available and the existing PostgreSQL service was running.
+
+```bash
+export T=/tmp/trinetra-YlWAmV3l
+export PATH="$T/node_modules/.bin:$PATH" NEXT_TELEMETRY_DISABLED=1
+"$T/docker-compose-linux-x86_64" up -d --wait db
+pnpm db:setup
+pnpm db:migrate
+pnpm db:migrate
+pnpm db:seed
+pnpm db:seed
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= pnpm build
+pnpm test:e2e
+git diff --check
+git diff --cached --check
+```
+
+**PASS** — 2 migrations then 0, 2 schools inserted then 0. Both dev seed
+runs reported identical counts. The duplicate column counts repeated line,
+provider payment, provider event and enrolment keys.
+
+| School | Accounts | Orders | Lines | Payments | Webhooks | Jobs | Cases | Triggers | Events | Enrolments | Duplicates |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 4 | 2 | 2 | 2 | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
+| B | 3 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
+
+**Manual SQL verification** — School A's learner-17 has order-88,
+line-88 and pay-88 for SQL Basics, cohort C. The synthetic captured payment
+of 249900 paise links to an HTTP 200 webhook acknowledgement and failed
+job-88. The original term runs from noon IST on 14 Jan 2027 up to, but
+excluding, midnight IST on 1 Jul 2027. Learner-18's same-price order-89
+has no correlated failure. Neither learner has an enrolment. The seeded
+case-041 is open, assigned to the operator and unverified. School B
+deliberately reuses labels to challenge scope checks.
+
+**PASS** — lint, strict typecheck, production build with blank runtime
+settings, 23 unit tests and 12 PostgreSQL integration tests. Tests include
+migration rollback, drift detection, concurrent migration runners, repeated
+seeding with prior evidence, cross-school FK failure (23503), rollback of
+a preceding task, key uniqueness, wall-clock session expiry, and two
+concurrent grant attempts producing one insert and one conflict (23505).
+
+**PASS** — 2 Chromium tests for the existing navigation and request-proof
+fixture time. No skipped tests. With the demo running, both curl requests
+returned 200. A browser request to `/?clock=1999-01-01` still displayed
+15 Jan 2027, 12:00 IST, fixture payments and fixture model.
+
+```bash
+PORT=3001 APP_ORIGIN=http://127.0.0.1:3001 pnpm demo
+# In a separate terminal
+curl -fsS -w ' %{http_code}\n' http://127.0.0.1:3001/api/health
+curl -fsS -w ' %{http_code}\n' http://127.0.0.1:3001/api/ready
+```
+
+**BLOCKED in the original checkout only** — A pre-existing Next dev
+process on 3000 held the dev lock. The first `pnpm demo` migrated and
+seeded the test DB before Next refused a second server. To preserve the
+running app, the demo and Playwright ran in a temporary copy with matching
+sources, tests, migrations, manifest and lockfile verified by diff. The
+copy inherited environment settings without copying the private env file.
+Stop the demo before running Playwright in the same checkout. The temporary
+servers were stopped. The existing server, PostgreSQL and persisted demo
+data were left intact. There is no unresolved Step 02 acceptance blocker.
+
+**NOT RUN** — External integrations, real customers or transactions,
+later workflow behavior and deployment. Payment, webhook, job failure
+and clock data are synthetic. PostgreSQL and the concurrency checks are real.
+
+The starting tree was clean at `df06804`. During Step 02, the local
+`main` and `origin/main` references advanced through `7d76cfc`,
+`5f3abf8` and `3ebcba5` outside the assistant's commands. No Git writes
+were issued by the assistant. Recheck the current tree before continuing.
+
+---
+
+## Archived Step 01 handoff
+
+The following sections record the Step 01 baseline. Use the Step 02
+instructions above for the new demo, clock and database commands.
 
 ## Local start
 

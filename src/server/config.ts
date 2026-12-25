@@ -26,6 +26,7 @@ const fields = {
   MODEL_MODE: z.enum(["fixture", "openai"]).default("fixture"),
   LLM_MODEL: z.literal("gpt-5-mini").default("gpt-5-mini"),
   ENABLE_DEMO_CONTROLS: z.enum(["true", "false"]).default("false").transform(v => v === "true"),
+  ENABLE_DEMO_SIGN_IN: z.enum(["true", "false"]).default("false").transform(v => v === "true"),
   CLOCK_MODE: z.enum(["system", "fixture"]).default("system"),
   OPENAI_API_KEY: z.string().trim().optional(),
   RAZORPAY_KEY_ID: z.string().trim().regex(/^(?:rzp_test_\w+)?$/).optional(),

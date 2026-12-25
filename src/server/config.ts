@@ -26,7 +26,7 @@ const fields = {
   MODEL_MODE: z.enum(["fixture", "openai"]).default("fixture"),
   LLM_MODEL: z.literal("gpt-5-mini").default("gpt-5-mini"),
   ENABLE_DEMO_CONTROLS: z.enum(["true", "false"]).default("false").transform(v => v === "true"),
-  CLOCK_MODE: z.literal("system").default("system"),
+  CLOCK_MODE: z.enum(["system", "fixture"]).default("system"),
   OPENAI_API_KEY: z.string().trim().optional(),
   RAZORPAY_KEY_ID: z.string().trim().regex(/^(?:rzp_test_\w+)?$/).optional(),
   RAZORPAY_KEY_SECRET: z.string().trim().optional(),
@@ -38,6 +38,8 @@ const schema = z.strictObject(fields).superRefine((env, ctx) => {
     ctx.addIssue({ code: "custom", path: [key], message: "Invalid configuration" });
   }
 
+  if (env.CLOCK_MODE === "fixture" && (env.APP_ENV !== "test" ||
+      env.PAYMENTS_MODE !== "fixture" || env.MODEL_MODE !== "fixture")) invalid("CLOCK_MODE");
   const dev = URL.parse(env.DATABASE_URL);
   const test = URL.parse(env.TEST_DATABASE_URL);
   if (dev && test && dev.pathname === test.pathname) invalid("TEST_DATABASE_URL");
@@ -70,6 +72,7 @@ export function getDemoModes() {
   const config = getConfig();
   return {
     testEnvironment: config.APP_ENV === "test",
+    fixedClock: config.CLOCK_MODE === "fixture",
     fixturePayments: config.PAYMENTS_MODE === "fixture",
     fixtureModel: config.MODEL_MODE === "fixture",
     demoControls: config.ENABLE_DEMO_CONTROLS,

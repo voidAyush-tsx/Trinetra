@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { getDemoModes } from "@/server/config";
+import { getClock, localTime } from "@/server/clock";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,6 +14,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await connection();
   const modes = getDemoModes();
   const settings = [
+    ...(modes.fixedClock ? [["Demo time", localTime(getClock().now())]] : []),
     ["Payments", modes.fixturePayments ? "Fixture" : "Razorpay test configured"],
     ["Model", modes.fixtureModel ? "Fixture" : "OpenAI configured"],
     ["Demo controls", modes.demoControls ? "Configured" : "Off"],

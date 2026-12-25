@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@12.16.1",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "worker": "node --conditions=react-server --import tsx src/worker/main.ts",
@@ -14,7 +16,11 @@
     "test:integration": "vitest run tests/integration",
     "test:e2e": "playwright test",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1"
+    "start": "next start --hostname 127.0.0.1",
+    "db:migrate": "node --conditions=react-server --import tsx scripts/database.ts migrate",
+    "db:seed": "node --conditions=react-server --import tsx scripts/database.ts seed",
+    "demo": "APP_ENV=test CLOCK_MODE=fixture PAYMENTS_MODE=fixture MODEL_MODE=fixture pnpm run demo:local",
+    "demo:local": "pnpm db:migrate && pnpm db:seed && pnpm dev"
   },
   "dependencies": {
     "@next/env": "16.5.3",

@@ -1,0 +1,46 @@
+import "server-only";
+import { z } from "zod";
+import type { Session } from "./sessions";
+import { query } from "./db";
+import { lessonOne } from "./lesson";
+import { verify } from "./verify";
+
+type Order = {course:string; title:string; cohort:string; ref:string; amount:number; currency:string; start:Date; end:Date};
+export async function ownedCourses(s:Session) {
+  if (s.role!=="learner") return [];
+  return (await query<Order>(`SELECT l.course_id AS course,c.title,l.cohort,o.ref,l.amount_paise AS amount,
+    l.currency,l.term_start AS start,l.term_end AS end FROM order_lines l
+    JOIN orders o ON o.school_id=l.school_id AND o.id=l.order_id AND o.learner_id=l.learner_id
+    JOIN courses c ON c.school_id=l.school_id AND c.id=l.course_id
+    WHERE l.school_id=$1 AND l.learner_id=$2 AND l.course_id=$3 ORDER BY o.purchased_at DESC`,
+  [s.schoolId,s.accountId,lessonOne.courseId])).rows;
+}
+
+export async function restored(id:string) {
+  const checks=(await verify(id,true).catch(()=>null))?.checks;
+  return !!(checks?.currentPayment && checks.exactEnrolment && checks.paidLesson && checks.repair && checks.noticeReceipt);
+}
+
+type RequestRow={id:string;ref:string;state:string;sequence:number;updated:Date;opened:Date;reason:string};
+export async function requests(s:Session,id?:string) {
+  if (s.role!=="learner" || (id!==undefined && !z.uuid().safeParse(id).success)) return [];
+  return (await query<RequestRow>(`SELECT c.id,c.ref,c.state,c.event_count AS sequence,c.updated_at AS updated,
+    c.created_at AS opened,c.reason FROM cases c WHERE c.school_id=$1 AND c.learner_id=$2
+    AND ($3::uuid IS NULL OR c.id=$3) AND EXISTS (SELECT 1 FROM case_triggers t
+      WHERE t.school_id=c.school_id AND t.case_id=c.id AND t.learner_id=c.learner_id AND t.source='api')
+    ORDER BY c.updated_at DESC,c.event_count DESC`,[s.schoolId,s.accountId,id])).rows;
+}
+
+export function description(state:string,reason:string) {
+  switch(state) {
+    case "open": return "Your request has been received.";
+    case "identified": case "investigating": case "waiting_payment": return "Checking your payment";
+    case "awaiting_approval": return "Waiting for a school manager";
+    case "ready": case "executing": case "verifying": return "Checking your lesson access";
+    case "notice_pending": return "We’re preparing your inbox update.";
+    case "needs_identity": return "Please check you’re signed in with the account used for your order.";
+    case "explained": return reason==="RELEASE_LATER"?"This lesson is scheduled for later.":
+      reason==="PREREQUISITE"?"Complete the required lesson first.":"Try signing in again with your purchase account.";
+    default: return "We’re checking why the lesson is still locked.";
+  }
+}

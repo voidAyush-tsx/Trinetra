@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 import { lock, save, type Scope } from "./cases";
 import { getClock } from "./clock";
 import { query, transaction } from "./db";
+import { restored } from "./portal";
 import { lessonPath } from "./lesson";
 import type { Session } from "./sessions";
 
@@ -33,7 +34,7 @@ export async function deliver(client: PoolClient, scope: Scope, learner: string,
 // destination, link or message body. A reply is bound to this exact receipt.
 export async function inbox(session: Session, reply?: string) {
   if (session.role !== "learner") return [];
-  return transaction(async client => {
+  const delivered = await transaction(async client => {
     const messages = await client.query(`SELECT c.id,c.version,c.state,m.receipt_ref,m.body
       FROM cases c JOIN inbox_messages m ON m.school_id=c.school_id AND m.case_id=c.id AND m.learner_id=c.learner_id
       JOIN sessions s ON s.school_id=c.school_id AND s.account_id=c.learner_id
@@ -48,10 +49,17 @@ export async function inbox(session: Session, reply?: string) {
       await save(client,scope,row,{ type: "REOPENED" },getClock().now());
       return [];
     }
-    return messages.rows.map(m => ({ receipt: m.receipt_ref as string,
+    return messages.rows.map(m => ({ caseId:m.id as string, receipt: m.receipt_ref as string,
       body: m.state === "closed" ? m.body as string : progress,
       link: m.state === "closed" ? lessonPath : null }));
   });
+  for (const item of delivered) {
+    if (item.link && !await restored(item.caseId)) {
+      item.body="We couldn’t confirm current access. Reply to support if your lesson is locked.";
+      item.link=null;
+    }
+  }
+  return delivered;
 }
 
 // Status only. A handoff must not create an inbox delivery or repair receipt.

@@ -103,19 +103,25 @@ export async function inspect(s:Session,id:string,request?:Request) {
 
 export async function replyTo(request:Request,s:Session,id:string) {
   if (!z.uuid().safeParse(id).success) return error(404);
+  const key=request.headers.get("Idempotency-Key");
+  if (key!==null && !/^[!-~]{1,128}$/.test(key)) return error(422);
   const body = reply.safeParse(await request.json().catch(()=>null));
   if (!body.success) return error(422);
   return transaction(async client => {
     const row = (await client.query("SELECT state,version FROM cases WHERE school_id=$1 AND id=$2 AND learner_id=$3 FOR UPDATE",
       [s.schoolId,id,s.accountId])).rows[0];
     if (!row) return error(404);
+    const sourceRef=key?fingerprint([s.accountId,id,key]):randomUUID();
+    const prior=await client.query(`SELECT report FROM case_triggers WHERE school_id=$1 AND learner_id=$2
+      AND case_id=$3 AND source='reply' AND source_ref=$4`,[s.schoolId,s.accountId,id,sourceRef]);
+    if (prior.rowCount) return prior.rows[0].report===body.data.message?accepted(id):error(409);
     const scope = {schoolId:s.schoolId,caseId:id,expectedVersion:row.version};
     const at = getClock().now();
     if (["closed","explained","handoff"].includes(row.state)) {
       await save(client,scope,await lock(client,scope),{type:"REOPENED"},at);
     }
     await client.query(`INSERT INTO case_triggers(school_id,case_id,learner_id,source,source_ref,report,received_at)
-      VALUES ($1,$2,$3,'reply',$4,$5,$6)`,[s.schoolId,id,s.accountId,randomUUID(),body.data.message,at]);
+      VALUES ($1,$2,$3,'reply',$4,$5,$6)`,[s.schoolId,id,s.accountId,sourceRef,body.data.message,at]);
     await client.query("INSERT INTO case_events(school_id,case_id,kind,occurred_at) VALUES ($1,$2,'reply',$3)",[s.schoolId,id,at]);
     return accepted(id);
   });

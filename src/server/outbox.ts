@@ -39,7 +39,7 @@ export async function processRepairTask(beforeDelivery?: () => void, boundCase?:
     const policy = await currentPolicy(client,schoolId);
     const at = getClock().now();
     const finish = () => client.query("UPDATE tasks SET completed_at=$3 WHERE school_id=$1 AND id=$2", [schoolId,task.id,at]);
-    async function handoff(reason: string, team: "billing" | "support" = "support") {
+    async function handoff(reason: string, team: "billing" | "support" | "course admin" = "support") {
       await save(client,scope,row,{ type: "HANDOFF", reason,team },at);
       await finish();
       return true;
@@ -47,7 +47,7 @@ export async function processRepairTask(beforeDelivery?: () => void, boundCase?:
     async function retry(reason: string, delays: number[]) {
       const first = work.first_failure_at ?? at;
       const next = delays[work.attempts];
-      if (!next) return handoff(reason);
+      if (!next) return handoff(reason,notice ? "support" : "course admin");
       await client.query(`UPDATE tasks SET attempts=attempts+1,first_failure_at=$3,run_at=$4
         WHERE school_id=$1 AND id=$2`, [schoolId,task.id,first,new Date(+first+next*1000)]);
       return true;

@@ -1,10 +1,14 @@
 import "server-only";
+import {getConfig} from "../config";
 import { riskFact, type Line } from "../../domain/evidence";
 import { assertBound } from "./school";
 import { checked, lookup, now, safeRef } from "./shared";
 
 export function readRisk(line: Line) {
   assertBound(line);
+  if(getConfig().PAYMENTS_MODE==="razorpay_test") return Promise.resolve(riskFact.parse({
+    kind:"unknown",source:"risk",reason:"RISK_UNAVAILABLE",checkedAt:now(),
+  }));
   return lookup(riskFact, "risk", async () => {
     const { rows } = await checked(client => client.query(`
       SELECT o.cancelled_at IS NOT NULL AS cancelled,

@@ -38,6 +38,10 @@ export function checked<T>(work: (client: PoolClient) => Promise<T>) {
   });
 }
 
+export class SourceError extends Error {
+  constructor(readonly reason:z.infer<typeof failure>) { super(reason); }
+}
+
 export class Incomplete extends Error {}
 
 // Bound the entire operation as well as each SQL statement. Only reads race
@@ -57,6 +61,7 @@ export async function lookup<T extends z.ZodType>(
     return contract.parse({ kind: "known", source, value: data.value, recordRef: data.ref,
       observedAt: now(), sourceRevision: fingerprint(data.value) });
   } catch (error) {
+    if (error instanceof SourceError) return unknown(error.reason);
     if (error instanceof Incomplete) return unknown("INCOMPLETE");
     if (error instanceof z.ZodError) return unknown("INVALID");
     return unknown(error instanceof Error && "code" in error && error.code === "57014" ? "TIMEOUT" : "UNAVAILABLE");

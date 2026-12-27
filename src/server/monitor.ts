@@ -76,7 +76,7 @@ async function detect(c:PoolClient,school:string,order:string,now:Date) {
   const job=reason==="JOB_FAILED"?(await c.query(`SELECT j.course_id::text||':'||j.job_version AS key,
     j.observed_at,w.ack_http_status FROM job_history j JOIN webhook_events w
     ON w.school_id=j.school_id AND w.id=j.webhook_id WHERE j.school_id=$1 AND j.order_line_id=$2
-    AND j.status='failed' AND j.observed_at<=$3 ORDER BY j.observed_at DESC LIMIT 1`,[school,line.lineId,now])).rows[0]:null;
+    AND j.status='failed' AND j.observed_at<=$3 AND w.received_at<=$3 ORDER BY j.observed_at DESC,j.id LIMIT 1`,[school,line.lineId,now])).rows[0]:null;
   const owner=(await c.query("SELECT id FROM accounts WHERE school_id=$1 AND role='operator' ORDER BY id LIMIT 1",[school])).rows[0].id;
   let id=(await c.query(`SELECT id FROM cases WHERE school_id=$1 AND trusted_order_line_id=$2
     AND closed_at IS NULL FOR UPDATE`,[school,line.lineId])).rows[0]?.id;
@@ -98,14 +98,19 @@ async function detect(c:PoolClient,school:string,order:string,now:Date) {
     FROM cases WHERE school_id=$1 AND id=$2`,[school,id,now,reason]);
   if(!job) return;
   await c.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))",[school,job.key]);
+  // Attach only members of a qualifying window. Older, isolated failures
+  // in the same deployment must not inflate the affected count.
+  const windows=`SELECT failed_at,lag(failed_at,2) OVER(ORDER BY failed_at) AS first
+    FROM detections d WHERE school_id=$1 AND group_key=$2 AND (incident_id IS NULL OR EXISTS (
+      SELECT 1 FROM incidents i WHERE i.school_id=d.school_id AND i.id=d.incident_id AND i.closed_at IS NULL))`;
   await c.query(`INSERT INTO incidents(school_id,group_key,opened_at,owner_id)
-    SELECT $1,$2,$3,$4 WHERE EXISTS (SELECT 1 FROM (
-      SELECT failed_at,lag(failed_at,2) OVER(ORDER BY failed_at) AS first FROM detections
-      WHERE school_id=$1 AND group_key=$2 AND incident_id IS NULL
-    ) windowed WHERE failed_at-first<=interval '10 minutes') ON CONFLICT DO NOTHING`,[school,job.key,now,owner]);
+    SELECT $1,$2,$3,$4 WHERE EXISTS (SELECT 1 FROM (${windows}) w
+      WHERE w.failed_at-w.first<=interval '10 minutes') ON CONFLICT DO NOTHING`,[school,job.key,now,owner]);
   await c.query(`UPDATE detections d SET incident_id=i.id FROM incidents i WHERE d.school_id=$1
     AND d.group_key=$2 AND d.incident_id IS NULL AND i.school_id=d.school_id
-    AND i.group_key=d.group_key AND i.closed_at IS NULL`,[school,job.key]);
+    AND i.group_key=d.group_key AND i.closed_at IS NULL AND EXISTS (SELECT 1 FROM (${windows}) w
+      WHERE w.failed_at-w.first<=interval '10 minutes' AND d.failed_at BETWEEN w.first AND w.failed_at)`,
+  [school,job.key]);
 }
 
 // Local fixture reads share a short transaction. The savepoint preserves the

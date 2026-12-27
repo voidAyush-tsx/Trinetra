@@ -116,6 +116,7 @@ export function evaluatePolicy(input: PolicyInput): Decision {
     if (detail.kind !== "known") continue;
     const p = detail.value;
     if (attempt.keyof().options.some(key => p[key] !== captures[index]?.[key])) holds.add("CONFLICTING_CAPTURE");
+    if (p.disputed===null || p.refundPending===null) holds.add("MISSING_DATA");
     if (p.disputed) holds.add("DISPUTE");
     if (p.amountRefunded !== 0) holds.add("REFUND");
     if (p.refundPending) holds.add("REFUND_PENDING");

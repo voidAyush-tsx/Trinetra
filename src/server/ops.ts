@@ -52,9 +52,10 @@ function nextAction(team:string,reason:string,active:boolean) {
 
 export async function staffCase(s:Session,id:string) {
   if (s.role==="learner" || !z.uuid().safeParse(id).success) return null;
-  const {rows:[c]}=await query(`SELECT c.ref,c.state,c.event_count,c.version,c.reason,c.handoff_team,c.updated_at,o.ref AS order_ref,
+  const {rows:[c]}=await query(`SELECT c.ref,c.state,c.monitor_only,c.event_count,c.version,c.reason,c.handoff_team,c.updated_at,o.ref AS order_ref,
     (SELECT (e.details->'decision'->>'policyVersion')::int FROM case_events e WHERE e.school_id=c.school_id
       AND e.case_id=c.id AND e.kind='decided' ORDER BY sequence DESC LIMIT 1) AS policy,
+    (SELECT d.checked_at FROM detections d WHERE d.school_id=c.school_id AND d.case_id=c.id LIMIT 1) AS detected,
     ARRAY(SELECT e.observed_at FROM evidence e WHERE e.school_id=c.school_id AND e.case_id=c.id
       ORDER BY e.observed_at DESC LIMIT 8) AS times,
     ARRAY(SELECT x.status FROM operations x WHERE x.school_id=c.school_id AND x.case_id=c.id ORDER BY created_at) AS ops,
@@ -69,13 +70,13 @@ export async function staffCase(s:Session,id:string) {
   const last = (await reviews(s,id)).sort((a,b)=>b.expectedVersion-a.expectedVersion)[0];
   return {
     ref:mask("case",c.ref),orderRef:mask("order",c.order_ref),state:String(c.state).toUpperCase(),
-    sequence:Number(c.event_count),version:c.version,updatedAt:c.updated_at,policy:c.policy,evidenceTimes:c.times as Date[],
+    sequence:Number(c.event_count),version:c.version,updatedAt:c.updated_at,policy:c.policy,evidenceTimes:(c.detected?[c.detected,...c.times]:c.times) as Date[],
     operations:(c.ops as string[]).map(status=>"Grant · "+status),
     existingAccess:c.active?"Active enrolment":"No active enrolment",
     lastSafeMessage:c.state==="closed" && c.delivered?success:progress,
     handoff:c.state==="handoff"?{
       queue:c.handoff_team ?? "support",failedChecks:[String(c.reason)],
-      nextAction:nextAction(c.handoff_team,c.reason,c.active),
+      nextAction:c.monitor_only?"Review the captured payment and missing enrolment. Ask the learner to sign in and report the issue for a fresh check.":nextAction(c.handoff_team,c.reason,c.active),
     }:null,
     review:last && {...last,canDecide:c.state==="awaiting_approval" && last.expectedVersion===c.version
       && last.status==="pending" && !c.active},

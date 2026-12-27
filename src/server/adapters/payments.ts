@@ -1,4 +1,5 @@
 import "server-only";
+import {binding,razorpay} from "./razorpay";
 import { attemptsFact, paymentFact, type Attempt, type Line } from "../../domain/evidence";
 import { getConfig } from "../config";
 import { assertBound } from "./school";
@@ -38,7 +39,7 @@ const fixture: PaymentProvider = {
 };
 
 function provider(): PaymentProvider {
-  if (getConfig().PAYMENTS_MODE !== "fixture") throw new Error("Test gateway unavailable");
+  if (getConfig().PAYMENTS_MODE === "razorpay_test") return razorpay;
   return fixture;
 }
 
@@ -66,5 +67,5 @@ export function fetchPayment(payment: Attempt) {
 export function matchesAccount(item: Attempt, order: Line) {
   const expected = provider();
   return item.account === expected.account && item.mode === expected.mode &&
-    item.orderId === order.orderId && item.orderRef === order.orderRef;
+    item.orderId === order.orderId && item.orderRef === (expected.mode==="fixture"?order.orderRef:binding().orderRef);
 }

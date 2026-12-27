@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getConfig } from "./config";
 import { transaction } from "./db";
-import { schoolFixture } from "./fixtures";
+import { schoolFixture, seedRun } from "./fixtures";
 import { sessionAccount } from "./queries";
 
 export const sessionCookie = "trinetra_session";
@@ -45,14 +45,16 @@ export async function resolveSession(token?: string) {
 export type Session = NonNullable<Awaited<ReturnType<typeof resolveSession>>>;
 
 // Removing the old session and creating its replacement commit together.
-export async function rotateSession(previous: string | undefined, account?: typeof accounts[number]) {
+export async function rotateSession(previous: string | undefined, slot?: typeof accounts[number] | "fresh") {
   return transaction(async client => {
     if (previous) {
       await client.query(`UPDATE sessions SET revoked_at = clock_timestamp()
         WHERE school_id = $1 AND token_hash = $2 AND revoked_at IS NULL`,
       [school.schoolId, digest("session", previous)]);
     }
-    if (!account) return null;
+    if (!slot) return null;
+    if (slot==="fresh" && getConfig().CLOCK_MODE!=="fixture") throw Error("Demo unavailable");
+    const account=slot==="fresh"?await seedRun(client):slot;
     const token = randomBytes(32).toString("base64url");
     const inserted = await client.query(`
       INSERT INTO sessions(school_id, account_id, token_hash, expires_at)

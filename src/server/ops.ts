@@ -13,7 +13,7 @@ type Review = {
   policy:number; end:Date; observed:Date; expires:Date; remaining:number; enrolled:boolean; ref:string;
 };
 
-export async function reviews(s:Session, caseId?:string) {
+export async function reviews(s:Session, caseId?:string, history=false) {
   if (s.role!=="manager") return [];
   const at=getClock().now();
   const {rows}=await query<Review>(`SELECT a.id,c.id AS "caseId",c.ref,p.case_version AS version,p.reason,
@@ -29,9 +29,9 @@ export async function reviews(s:Session, caseId?:string) {
     JOIN courses co ON co.school_id=p.school_id AND co.id=p.course_id
     JOIN case_events e ON e.school_id=c.school_id AND e.case_id=c.id AND e.case_version=p.case_version
     JOIN evidence v ON v.school_id=c.school_id AND v.case_id=c.id AND v.id::text=e.details->'decision'->'evidenceRefs'->>0
-    WHERE c.school_id=$1 AND (($3::uuid IS NULL AND c.state='awaiting_approval' AND p.case_version=c.version
+    WHERE c.school_id=$1 AND ($4::boolean OR ($3::uuid IS NULL AND c.state='awaiting_approval' AND p.case_version=c.version
       AND a.status='pending') OR c.id=$3)
-    ORDER BY a.deadline_at,p.case_version`,[s.schoolId,at,caseId]);
+    ORDER BY a.deadline_at,p.case_version`,[s.schoolId,at,caseId,history]);
   return rows.map(r=>({
     id:r.id,caseId:r.caseId,ref:mask("case",r.ref),expectedVersion:r.version,
     proposal:`Grant ${r.title} to ${r.learner.replace("-"," ")} through ${day.format(new Date(+r.end-1))}`,
@@ -52,7 +52,7 @@ function nextAction(team:string,reason:string,active:boolean) {
 
 export async function staffCase(s:Session,id:string) {
   if (s.role==="learner" || !z.uuid().safeParse(id).success) return null;
-  const {rows:[c]}=await query(`SELECT c.ref,c.state,c.version,c.reason,c.handoff_team,c.updated_at,o.ref AS order_ref,
+  const {rows:[c]}=await query(`SELECT c.ref,c.state,c.event_count,c.version,c.reason,c.handoff_team,c.updated_at,o.ref AS order_ref,
     (SELECT (e.details->'decision'->>'policyVersion')::int FROM case_events e WHERE e.school_id=c.school_id
       AND e.case_id=c.id AND e.kind='decided' ORDER BY sequence DESC LIMIT 1) AS policy,
     ARRAY(SELECT e.observed_at FROM evidence e WHERE e.school_id=c.school_id AND e.case_id=c.id
@@ -69,7 +69,7 @@ export async function staffCase(s:Session,id:string) {
   const last = (await reviews(s,id)).sort((a,b)=>b.expectedVersion-a.expectedVersion)[0];
   return {
     ref:mask("case",c.ref),orderRef:mask("order",c.order_ref),state:String(c.state).toUpperCase(),
-    version:c.version,updatedAt:c.updated_at,policy:c.policy,evidenceTimes:c.times as Date[],
+    sequence:Number(c.event_count),version:c.version,updatedAt:c.updated_at,policy:c.policy,evidenceTimes:c.times as Date[],
     operations:(c.ops as string[]).map(status=>"Grant · "+status),
     existingAccess:c.active?"Active enrolment":"No active enrolment",
     lastSafeMessage:c.state==="closed" && c.delivered?success:progress,

@@ -1,39 +1,56 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { viewer } from "@/server/auth-request";
-import { localTime } from "@/server/clock";
+import { getClock } from "@/server/clock";
 import { staffRecords } from "@/server/staff";
 import Unavailable from "../unavailable";
+import { Live } from "../live";
 
-export default async function Operations() {
+const filters=["open","awaiting_approval","handoff","closed"];
+function age(created:Date) {
+  const m=Math.max(0,Math.floor((+getClock().now()- +created)/60000));
+  return m<1?"Just opened":m<60?m+" min":m<1440?Math.floor(m/60)+" hr":Math.floor(m/1440)+" d";
+}
+export default async function Operations({searchParams}:PageProps<"/ops">) {
   const account = await viewer();
   if (!account) return <Unavailable title="Operations">Cases are unavailable until you sign in as staff.</Unavailable>;
   const records = await staffRecords(account);
   if (!records) notFound();
-  return (
-    <section className="surface">
-      <p className="eyebrow">Operations · School A</p>
-      <h1 className="mt-3 text-3xl font-bold">School cases</h1>
-      <ul className="mt-5 divide-y divide-slate-200">
-        {records.cases.map(item => (
-          <li key={item.ref} className="flex flex-wrap items-center gap-4 py-4">
-            <Link className="back-link" href={`/ops/cases/${item.id}`}>{item.ref}</Link>
-            {item.agent_mode && <span className="text-sm">{item.agent_mode}</span>}
-            <span className="rounded-full bg-teal-50 px-3 py-1 text-teal-900">{item.state}</span>
-            <span className="text-sm text-slate-600">{localTime(item.updated_at)}</span>
-          </li>
-        ))}
+  const {filter}=await searchParams;
+  const active=typeof filter==="string" && filters.includes(filter)?filter:"open";
+  const rows=records.cases.filter(c=>active==="open"?!["closed","explained"].includes(c.state):
+    active==="closed"?["closed","explained"].includes(c.state):active===c.state);
+  return <>
+    <Live id="queue" state="queue" sequence={records.cases.reduce((n,c)=>n+c.sequence,0)}/>
+    <p className="eyebrow">School A · Operations</p>
+    <h1 className="title my-2">School cases</h1>
+    <nav aria-label="Filter cases" className="my-6 flex flex-wrap gap-2">
+      {filters.map(f=><Link key={f} prefetch={false} href={"/ops?filter="+f} aria-current={f===active?"page":undefined}
+        className={`rounded-lg px-4 py-3 text-sm font-bold ${f===active?"bg-teal-950 text-white":"bg-white text-teal-800 hover:underline"}`}>
+        {f[0].toUpperCase()+f.slice(1).replace("_"," ")}</Link>)}
+    </nav>
+    <section aria-label="Case queue" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="hidden grid-cols-[1fr_2fr_1.5fr_1fr_1fr] gap-4 bg-teal-50 px-6 py-4 text-sm font-semibold md:grid">
+        {["Reference","Issue","Status","Owner","Age"].map(label=><span key={label}>{label}</span>)}
+      </div>
+      <ul className="divide-y divide-slate-200" aria-live="polite">
+        {rows.map(c=><li key={c.id}>
+          <Link href={"/ops/cases/"+c.id} prefetch={false}
+            className="grid grid-cols-2 items-center gap-4 px-6 py-5 text-sm hover:bg-teal-50 focus-visible:outline-offset-[-4px] md:grid-cols-[1fr_2fr_1.5fr_1fr_1fr]">
+            <strong className="text-teal-800 underline underline-offset-4">{/^case-\d{1,4}$/.test(c.ref)?c.ref:"case-••"+c.ref.slice(-6)}</strong>
+            <span className="font-semibold">{c.issue}{c.agent_mode && <small className="block font-normal text-slate-600">{c.agent_mode}</small>}</span>
+            <span className="tag w-fit capitalize">{c.state.replaceAll("_"," ")}</span>
+            <span><span className="md:hidden">Owner · </span>{c.owner}</span>
+            <span>{age(c.created)}</span>
+          </Link>
+        </li>)}
       </ul>
-      {records.proposals && (
-        <>
-          <h2 className="mt-8 text-xl font-bold">Proposals</h2>
-          <Link className="back-link mt-3" href="/ops/approvals">Review queue →</Link>
-          {records.proposals.length === 0 && <p className="mt-2 text-slate-600">No proposals to review.</p>}
-          {records.proposals.map((item, i) => (
-            <p key={i} className="mt-3">{item.ref} · {item.action} · Policy v{item.policy_version}</p>
-          ))}
-        </>
-      )}
+      {!rows.length && <p className="p-8" role="status">No cases match this filter.</p>}
     </section>
-  );
+    {records.proposals && <section className="mt-8">
+      <h2 className="mb-2 text-xl font-bold">Proposals</h2>
+      <Link className="back-link" href="/ops/approvals">Review queue →</Link>
+      {records.proposals.map((p,i)=><p key={i} className="mt-2 text-sm">Archived · {p.action} · Policy v{p.policy_version}</p>)}
+    </section>}
+  </>;
 }

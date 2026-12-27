@@ -33,10 +33,11 @@ export async function mutateSession(request: NextRequest, intent: "login" | "log
   if (!validCsrf(intent, binding, form.get("csrf")) || form.getAll("csrf").length !== 1 ||
       [...form].length !== (login ? 2 : 1)) return reject();
   const account = login ? accounts.find(a => a.slot === form.get("slot")) : undefined;
-  if (login && !account) return reject();
+  const fresh = login && form.get("slot")==="fresh" && getConfig().CLOCK_MODE==="fixture";
+  if (login && !account && !fresh) return reject();
 
-  const token = await rotateSession(previous, account);
-  const path = !account ? "/" : account.role === "learner" ? "/learn" : "/ops";
+  const token = await rotateSession(previous, fresh?"fresh":account);
+  const path = fresh?"/learn":!account ? "/" : account.role === "learner" ? "/learn" : "/ops";
   const response = NextResponse.redirect(new URL(path, APP_ORIGIN), 303);
   response.headers.set("Cache-Control", "private, no-store");
   response.cookies.set(sessionCookie, token ?? "", { ...cookieOptions(), maxAge: token ? lifetime : 0 });

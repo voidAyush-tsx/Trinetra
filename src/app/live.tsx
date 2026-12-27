@@ -14,7 +14,8 @@ export function Live({id,sequence,state}:{id:string;sequence:number;state:string
       if (stopped || document.hidden || running) return;
       running=true;
       try {
-        const res=await fetch(`/api/cases/${id}/events?after=${cursor}`,
+        const path=id==="queue"?"/api/ops/queue":`/api/cases/${id}/events`;
+        const res=await fetch(`${path}?after=${cursor}`,
           {cache:"no-store",signal:controller.signal});
         if ([401,403,404].includes(res.status)) {
           stopped=true;

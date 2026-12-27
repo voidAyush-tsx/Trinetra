@@ -19,6 +19,7 @@
     "start": "next start --hostname 127.0.0.1",
     "db:migrate": "node --conditions=react-server --import tsx scripts/database.ts migrate",
     "db:seed": "node --conditions=react-server --import tsx scripts/database.ts seed",
+    "demo:views": "node --import tsx scripts/demo-views.ts",
     "demo": "ENABLE_DEMO_SIGN_IN=true APP_ENV=test CLOCK_MODE=fixture PAYMENTS_MODE=fixture MODEL_MODE=fixture pnpm run demo:local",
     "demo:local": "pnpm db:migrate && pnpm db:seed && pnpm dev"
   },

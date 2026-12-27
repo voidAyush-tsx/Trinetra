@@ -8,6 +8,7 @@ import { getClock } from "./clock";
 import { getConfig } from "./config";
 import { query, transaction } from "./db";
 import { readInvestigation } from "./investigate";
+import {transport} from "./demo-faults";
 import { lessonOne } from "./lesson";
 import { currentPolicy } from "./queries";
 import type { Session } from "./sessions";
@@ -42,7 +43,7 @@ export async function lockSources(client: PoolClient, scope: Scope, lineId: stri
     WHERE school_id=$1 AND order_line_id=$2 FOR UPDATE`, [scope.schoolId,lineId]);
   const { rows: [op] } = await client.query(`SELECT id,case_id,enrolment_id,ready_version,proposal_id,payment_id,status
     FROM operations WHERE school_id=$1 AND operation_key=$2 FOR UPDATE`, [scope.schoolId,key]);
-  const { rows: [settings] } = await client.query(`SELECT s.repair_paused OR i.id IS NOT NULL AS paused,
+  const { rows: [settings] } = await client.query(`SELECT s.repair_paused OR (i.id IS NOT NULL OR paused_group(c.school_id,c.trusted_order_line_id)) AS paused,
     co.requires_review AS restricted FROM schools s JOIN courses co ON co.school_id=s.id AND co.id=$3
     JOIN cases c ON c.school_id=s.id AND c.id=$2
     LEFT JOIN incidents i ON i.school_id=c.school_id AND i.id=c.incident_id AND i.closed_at IS NULL
@@ -68,6 +69,7 @@ export async function repair(input: Command, afterCommit?: () => void): Promise<
   const keys = [scope.schoolId,caseId];
   if (getConfig().PAYMENTS_MODE !== "fixture") throw Error("Manual review required");
   const session = await subjectFor(caseId);
+  let lost=false;
   async function attempt(pass: "initial" | "retry" | "reconcile"): Promise<Result> {
     const fresh = await readInvestigation(session, { caseId }, defaults.freshnessMs);
     return transaction(async client => {
@@ -127,6 +129,11 @@ export async function repair(input: Command, afterCommit?: () => void): Promise<
         WHERE school_id=$1 AND id=$2 AND learner_id=$4 AND term_start<=$3 AND $3<term_end
         ON CONFLICT DO NOTHING RETURNING id`, [scope.schoolId,row.lineId,at,row.learnerId]);
       if (!grant.rowCount) throw Error("Entitlement changed");
+      const simulation=await transport(client,scope.schoolId,row.learnerId);
+      lost=simulation==="LOST_RESPONSE";
+      if(simulation==="BLOCK_LESSON") await client.query(`INSERT INTO permission_overrides
+        (school_id,learner_id,lesson_id,reason) VALUES ($1,$2,$3,'cohort_denial') ON CONFLICT DO NOTHING`,
+        [scope.schoolId,row.learnerId,lessonOne.lessonId]);
       const created = await client.query(`INSERT INTO operations(school_id,case_id,operation_key,status,created_at,
         completed_at,ready_version,proposal_id,enrolment_id,payment_id)
         VALUES ($1,$2,$3,'succeeded',$4,$4,$5,$6,$7,$8)
@@ -147,7 +154,10 @@ export async function repair(input: Command, afterCommit?: () => void): Promise<
   let result: Result;
   try {
     result = await attempt("initial");
-    if (result.kind === "committed") afterCommit?.();
+    if (result.kind === "committed") {
+      afterCommit?.();
+      if(lost) throw new TransportTimeout();
+    }
   } catch (error) {
     if (!timeout(error)) throw error;
     // A new transaction waits for the same locks. Only a conclusively absent

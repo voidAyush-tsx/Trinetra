@@ -60,11 +60,15 @@ export async function submit(request:Request,s:Session) {
     [...who,hint]);
     const line = lines.rowCount===1 && lines.rows[0].n===1 && lines.rows[0].course_id===lessonOne.courseId
       ? lines.rows[0].id : null;
-    const existing = (await client.query(`SELECT id FROM cases WHERE school_id=$1 AND learner_id=$2
+    const existing = (await client.query(`SELECT id,monitor_only,version FROM cases WHERE school_id=$1 AND learner_id=$2
       AND trusted_order_line_id=$3 AND closed_at IS NULL FOR UPDATE`,[...who,line])).rows[0];
     const id = existing?.id ?? randomUUID();
     const at = getClock().now();
-    if (!existing) {
+    if (existing?.monitor_only) {
+      const scope={schoolId:s.schoolId,caseId:id,expectedVersion:existing.version};
+      await client.query("UPDATE cases SET monitor_only=false WHERE school_id=$1 AND id=$2",[s.schoolId,id]);
+      await save(client,scope,await lock(client,scope),{type:"REOPENED"},at);
+    } else if (!existing) {
       const created = await client.query(`INSERT INTO cases(school_id,learner_id,id,ref,state,reason,owner_id,
         created_at,updated_at,trusted_order_line_id,matched_at,course_hint)
         SELECT $1,$2,$3,$4,'open','unverified_report',id,$5,$5,$6,
@@ -86,7 +90,7 @@ export async function submit(request:Request,s:Session) {
 export async function inspect(s:Session,id:string,request?:Request) {
   if (!z.uuid().safeParse(id).success) return error(404);
   const row = (await query(`SELECT ref,state,version,reason,updated_at,event_count FROM cases
-    WHERE school_id=$1 AND id=$2 AND ($3::uuid IS NULL OR learner_id=$3)`,
+    WHERE school_id=$1 AND id=$2 AND ($3::uuid IS NULL OR (learner_id=$3 AND NOT monitor_only))`,
   [s.schoolId,id,s.role==="learner"?s.accountId:null])).rows[0];
   if (!row) return error(404);
   const staff = s.role!=="learner";
@@ -108,7 +112,7 @@ export async function replyTo(request:Request,s:Session,id:string) {
   const body = reply.safeParse(await request.json().catch(()=>null));
   if (!body.success) return error(422);
   return transaction(async client => {
-    const row = (await client.query("SELECT state,version FROM cases WHERE school_id=$1 AND id=$2 AND learner_id=$3 FOR UPDATE",
+    const row = (await client.query("SELECT state,version FROM cases WHERE school_id=$1 AND id=$2 AND learner_id=$3 AND NOT monitor_only FOR UPDATE",
       [s.schoolId,id,s.accountId])).rows[0];
     if (!row) return error(404);
     const sourceRef=key?fingerprint([s.accountId,id,key]):randomUUID();

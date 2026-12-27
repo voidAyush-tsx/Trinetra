@@ -1,3 +1,4 @@
+import {query} from "@/server/db";
 import Link from "../loading-link";
 import { notFound } from "next/navigation";
 import { viewer } from "@/server/auth-request";
@@ -16,6 +17,8 @@ export default async function Operations({searchParams}:PageProps<"/ops">) {
   if (!account) return <Unavailable title="Operations">Cases are unavailable until you sign in as staff.</Unavailable>;
   const records = await staffRecords(account);
   if (!records) notFound();
+  const groups=await query<{id:string;n:number}>(`SELECT i.id,count(*)::int n FROM incidents i JOIN detections d
+    ON d.school_id=i.school_id AND d.incident_id=i.id WHERE i.school_id=$1 AND i.closed_at IS NULL GROUP BY i.id`,[account.schoolId]);
   const {filter}=await searchParams;
   const active=typeof filter==="string" && filters.includes(filter)?filter:"open";
   const rows=records.cases.filter(c=>active==="open"?!["closed","explained"].includes(c.state):
@@ -24,6 +27,7 @@ export default async function Operations({searchParams}:PageProps<"/ops">) {
     <Live id="queue" state="queue" sequence={records.cases.reduce((n,c)=>n+c.sequence,0)}/>
     <p className="eyebrow">School A · Operations</p>
     <h1 className="title my-2">School cases</h1>
+    {groups.rows.map(g=><Link className="surface my-4 block font-bold underline" key={g.id} href={"/ops/incidents/"+g.id}>Grants paused · Review {g.n} affected orders →</Link>)}
     <nav aria-label="Filter cases" className="my-6 flex flex-wrap gap-2">
       {filters.map(f=><Link key={f} prefetch={false} href={"/ops?filter="+f} aria-current={f===active?"page":undefined}
         className={`rounded-lg px-4 py-3 text-sm font-bold ${f===active?"bg-teal-950 text-white":"bg-white text-teal-800 hover:underline"}`}>

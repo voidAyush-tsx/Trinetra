@@ -5,6 +5,7 @@ import { lessonOne } from "./lesson";
 import type { Session } from "./sessions";
 
 const actions:Record<string,[string,string,string]>={
+  monitor_review:["Order monitor","Payment and enrolment","Missing access assigned for review"],
   reported:["Intake","Learner request","Request received"],
   reply:["Intake","Learner reply","Reply received"],
   duplicate_report:["Intake","Owned order","Linked another report to this case"],

@@ -45,7 +45,7 @@ export async function resolveSession(token?: string) {
 export type Session = NonNullable<Awaited<ReturnType<typeof resolveSession>>>;
 
 // Removing the old session and creating its replacement commit together.
-export async function rotateSession(previous: string | undefined, slot?: typeof accounts[number] | "fresh") {
+export async function rotateSession(previous: string | undefined, slot?: typeof accounts[number] | "fresh" | {id:string;label:string;role:"learner"}) {
   return transaction(async client => {
     if (previous) {
       await client.query(`UPDATE sessions SET revoked_at = clock_timestamp()

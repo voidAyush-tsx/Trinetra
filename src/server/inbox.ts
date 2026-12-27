@@ -1,4 +1,5 @@
 import "server-only";
+import {transport} from "./demo-faults";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { lock, save, type Scope } from "./cases";
@@ -22,6 +23,7 @@ export async function queueNotice(client: PoolClient, scope: Scope, learner: str
 }
 
 export async function deliver(client: PoolClient, scope: Scope, learner: string, at: Date) {
+  if(await transport(client,scope.schoolId,learner)==="INBOX_DOWN") throw Error("Inbox unavailable");
   const sent = await client.query(`WITH message AS (
     UPDATE inbox_messages SET delivered_at=$4,receipt_ref=$5,body=$6 WHERE school_id=$1 AND case_id=$2
     AND learner_id=$3 AND purpose='repair' AND delivered_at IS NULL RETURNING school_id,id)
@@ -68,7 +70,7 @@ export async function handoffReferences(session: Session) {
   const result = await query<{ref:string}>(`SELECT c.ref FROM cases c JOIN sessions s
     ON s.school_id=c.school_id AND s.account_id=c.learner_id
     WHERE c.school_id=$1 AND c.learner_id=$2 AND s.id=$3 AND s.revoked_at IS NULL
-      AND s.expires_at>clock_timestamp() AND c.state='handoff' ORDER BY c.updated_at DESC`,
+      AND s.expires_at>clock_timestamp() AND NOT c.monitor_only AND c.state='handoff' ORDER BY c.updated_at DESC`,
   [session.schoolId,session.accountId,session.sessionId]);
   return result.rows.map(row=>row.ref);
 }

@@ -20,7 +20,7 @@ async function paymentEvidence(line: Line) {
   return { payments, details: await Promise.all(candidates.map(fetchPayment)) };
 }
 
-async function collect(line: Line, freshnessMs: number) {
+export async function collect(line: Line, freshnessMs: number) {
   const [gateway, enrolment, risk, lesson, jobs] = await Promise.all([
     paymentEvidence(line), readEnrolment(line), readRisk(line), readLessonRules(line), readJobHistory(line),
   ]);
@@ -36,7 +36,7 @@ async function collect(line: Line, freshnessMs: number) {
 }
 
 // This describes the observed situation only. It never authorizes a write.
-function classify(line: Line, facts: Collection, time: string): Reason {
+export function classify(line: Line, facts: Collection, time: string): Reason {
   const { payments, details, enrolment, lesson, risk, jobs } = facts;
   if (payments.kind === "unknown" || risk.kind === "unknown") return "MISSING_DATA";
   const items = payments.value.items;

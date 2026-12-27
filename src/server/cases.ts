@@ -22,7 +22,7 @@ export async function lock(client: PoolClient, scope: Scope) {
   const { rows: [row] } = await client.query<Row>(`
     SELECT upper(c.state) AS state,c.version,c.learner_id AS "learnerId",c.updated_at AS "updatedAt",
            c.trusted_order_line_id AS "lineId",c.first_wait_at AS "firstWaitAt",
-           c.unknown_retry_used AS "retryUsed",i.id IS NOT NULL AS paused
+           c.unknown_retry_used AS "retryUsed",(i.id IS NOT NULL OR paused_group(c.school_id,c.trusted_order_line_id)) AS paused
     FROM cases c JOIN accounts a ON a.school_id=c.school_id AND a.id=c.owner_id
     LEFT JOIN incidents i ON i.school_id=c.school_id AND i.id=c.incident_id AND i.closed_at IS NULL
     WHERE c.school_id=$1 AND c.id=$2 AND a.role IN ('manager','operator')

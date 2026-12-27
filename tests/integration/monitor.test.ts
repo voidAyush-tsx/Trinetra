@@ -1,0 +1,60 @@
+import {expect,test} from "vitest";
+import {learner,login} from "./learner-fixture";
+import {query,transaction} from "../../src/server/db";
+import {schoolFixture,seedRun} from "../../src/server/fixtures";
+import {ingest,processMonitor,scan} from "../../src/server/monitor";
+import {incident,lift} from "../../src/server/incidents";
+import {inspect,submit} from "../../src/server/case-api";
+import {requests} from "../../src/server/portal";
+const a=schoolFixture("A"), b=schoolFixture("B"), school=a.schoolId;
+async function tick(id=school) {
+  await scan(id,true);
+  for(let n=0;n<25 && await processMonitor(id);n++) { /* drain one page */ }
+  expect((await query("SELECT attempts FROM monitor_tasks WHERE school_id=$1 AND done_at IS NULL",[id])).rows).toEqual([]);
+}
+test("one inbox task and a late paid signal cannot override a refund",async()=>{
+  const event={schoolId:school,orderId:a.primary.orderId,mode:"fixture",eventId:"late-paid"};
+  expect(await ingest(event)).toBe(true);
+  expect(await ingest(event)).toBe(false);
+  expect((await query("SELECT * FROM monitor_tasks WHERE school_id=$1",[school])).rowCount).toBe(1);
+  await query("UPDATE payments SET amount_refunded=1 WHERE school_id=$1 AND order_id=$2",[school,event.orderId]);
+  await processMonitor(school);
+  expect((await query("SELECT * FROM detections WHERE school_id=$1",[school])).rowCount).toBe(0);
+});
+test("missing webhook and HTTP 200 are independent staff reviews until authenticated intake",async()=>{
+  await tick();
+  const rows=(await query("SELECT * FROM detections WHERE school_id=$1 ORDER BY acknowledgement",[school])).rows;
+  expect(rows.map(r=>r.acknowledgement)).toEqual([200,null]);
+  expect(await requests(learner,rows[0].case_id)).toEqual([]);
+  expect((await inspect(learner,rows[0].case_id)).status).toBe(404);
+  expect((await inspect(await login(2),rows[0].case_id)).status).toBe(200);
+  const r=await submit(new Request("http://localhost",{method:"POST",headers:{"Idempotency-Key":"first"},
+    body:JSON.stringify({message:"I paid but SQL Basics is locked"})}),learner);
+  expect((await r.json()).caseId).toBe(rows[0].case_id);
+  expect(await requests(learner)).toHaveLength(1);
+});
+test("two scans count three distinct failed orders and never enqueue repairs",async()=>{
+  await query("UPDATE payments SET amount_refunded=1 WHERE school_id=$1 AND order_id=$2",[school,a.purchases[1].orderId]);
+  await transaction(seedRun);
+  await tick(b.schoolId);
+  await tick();
+  expect((await query("SELECT * FROM incidents")).rowCount).toBe(0);
+  await transaction(seedRun);
+  await tick();
+  await tick();
+  expect((await query("SELECT * FROM cases WHERE school_id=$1 AND monitor_only",[school])).rowCount).toBe(3);
+  expect((await query("SELECT * FROM detections WHERE school_id=$1 AND incident_id IS NOT NULL",[school])).rowCount).toBe(3);
+  expect((await query("SELECT school_id FROM incidents")).rows).toEqual([{school_id:school}]);
+  expect((await query("SELECT paused_group($1,$2) p",[school,a.primary.lineId])).rows[0].p).toBe(true);
+  const id=(await query("SELECT id FROM incidents")).rows[0].id;
+  const manager=await login(3);
+  expect(await incident(learner,id)).toBeNull();
+  expect((await incident(await login(2),id))?.affected).toHaveLength(3);
+  expect(await lift(await login(2),id,"Reviewed group")).toBe(false);
+  expect(await lift(manager,id,"  ")).toBe(false);
+  expect(await lift(manager,id,"Reviewed group")).toBe(true);
+  await tick();
+  expect((await query("SELECT paused_group($1,$2) p",[school,a.primary.lineId])).rows[0].p).toBe(false);
+  for(const table of ["tasks","operations","enrolments","inbox_messages"])
+    expect((await query("SELECT * FROM "+table)).rowCount).toBe(0);
+});

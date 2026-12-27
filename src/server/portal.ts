@@ -27,7 +27,7 @@ type RequestRow={id:string;ref:string;state:string;sequence:number;updated:Date;
 export async function requests(s:Session,id?:string) {
   if (s.role!=="learner" || (id!==undefined && !z.uuid().safeParse(id).success)) return [];
   return (await query<RequestRow>(`SELECT c.id,c.ref,c.state,c.event_count AS sequence,c.updated_at AS updated,
-    c.created_at AS opened,c.reason FROM cases c WHERE c.school_id=$1 AND c.learner_id=$2
+    c.created_at AS opened,c.reason FROM cases c WHERE c.school_id=$1 AND c.learner_id=$2 AND NOT c.monitor_only
     AND ($3::uuid IS NULL OR c.id=$3) AND ($3::uuid IS NOT NULL OR EXISTS (SELECT 1 FROM case_triggers t
       WHERE t.school_id=c.school_id AND t.case_id=c.id AND t.learner_id=c.learner_id AND t.source='api'))
     ORDER BY c.updated_at DESC,c.event_count DESC`,[s.schoolId,s.accountId,id])).rows;

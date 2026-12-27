@@ -1,4 +1,5 @@
 import "server-only";
+import {runAccount} from "./demo-faults";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
@@ -32,7 +33,9 @@ export async function mutateSession(request: NextRequest, intent: "login" | "log
   const binding = login ? request.cookies.get(nonceCookie)?.value : previous;
   if (!validCsrf(intent, binding, form.get("csrf")) || form.getAll("csrf").length !== 1 ||
       [...form].length !== (login ? 2 : 1)) return reject();
-  const account = login ? accounts.find(a => a.slot === form.get("slot")) : undefined;
+  const slot=form.get("slot");
+  const account = login ? accounts.find(a => a.slot === slot) ??
+    (typeof slot==="string" && slot.startsWith("run:") ? await runAccount(slot.slice(4)):undefined) : undefined;
   const fresh = login && form.get("slot")==="fresh" && getConfig().CLOCK_MODE==="fixture";
   if (login && !account && !fresh) return reject();
 

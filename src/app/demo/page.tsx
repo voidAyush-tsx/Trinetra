@@ -1,14 +1,20 @@
+import {viewer} from "@/server/auth-request";
+import {presenter,runAccount,scenarios} from "@/server/demo-faults";
+import Controls from "./controls";
 import { headers, cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { getConfig } from "@/server/config";
 import { demoEnabled } from "@/server/local";
 import { accounts, csrfToken, nonceCookie } from "@/server/sessions";
 
-export default async function Demo() {
+export default async function Demo({searchParams}:PageProps<"/demo">) {
   if (!demoEnabled(await headers())) notFound();
   const nonce = (await cookies()).get(nonceCookie)?.value;
   if (!nonce) notFound();
   const config=getConfig();
+  const {run}=await searchParams;
+  const account=typeof run==="string"?await runAccount(run):null;
+  const show=(await viewer())?.role==="manager" && await presenter(await headers());
   return (
     <section className="mx-auto max-w-3xl">
       <p className="eyebrow">School A · Local synthetic demo</p>
@@ -16,8 +22,10 @@ export default async function Demo() {
       <p className="mt-3 text-slate-600">
         Payments · {config.PAYMENTS_MODE} / Model · {config.MODEL_MODE==="fixture"?"fixture simulation":config.LLM_MODEL+" (OpenAI)"}
       </p>
+      {show && <Controls scenarios={scenarios.options}/>}
       <form method="post" action="/auth/sign-in" className="mt-8 grid gap-4 sm:grid-cols-2">
         <input type="hidden" name="csrf" value={csrfToken("login", nonce)} />
+        {account && <button className="action" name="slot" value={"run:"+run}>Open learner {account.label}</button>}
         {config.CLOCK_MODE==="fixture" && <div className="surface sm:col-span-2">
           <h2 className="text-xl font-bold">Locked lesson after payment</h2>
           <p className="my-4">Start with a new learner and a separate SQL Basics order. Earlier runs stay intact.</p>

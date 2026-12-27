@@ -1,3 +1,5 @@
+import {scan,processMonitor} from "../server/monitor";
+import {lessonOne} from "../server/lesson";
 import { runOne } from "../workflow/tasks";
 import { loadEnvConfig } from "@next/env";
 import { setTimeout as delay } from "node:timers/promises";
@@ -12,10 +14,18 @@ async function main() {
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
   try {
+    let nextMonitor=0;
     let idleMs = 1000;
     while (!stop.signal.aborted) {
       const ready = await checkDatabase();
       if (ready) {
+        if(Date.now()>=nextMonitor && getConfig().PAYMENTS_MODE==="fixture") {
+          nextMonitor=Date.now()+1000;
+          try {
+            if(getConfig().APP_ENV==="local") await scan(lessonOne.schoolId);
+            await processMonitor(lessonOne.schoolId);
+          } catch { console.error("Order monitor unavailable"); }
+        }
         try {
           if (await runOne()) { idleMs = 1000; continue; }
         } catch {

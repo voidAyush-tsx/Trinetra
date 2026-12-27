@@ -399,3 +399,42 @@ test("bound probe and real lesson agree across identities, visibility changes an
     await other.close();
   }
 });
+
+test("only a local manager can create a fault run and review a three-order pause",async({page,browser})=>{
+  test.setTimeout(60000);
+  const post=(url:string,data:object)=>page.request.post(url,{headers:{Origin:origin},data});
+  const path="/api/demo/runs";
+  const body={scenario:"THREE_FAILURES"};
+  await login(page,"learner-17");
+  expect((await post(path,body)).status()).toBe(403);
+  await login(page,"operator-A");
+  expect((await post(path,body)).status()).toBe(403);
+  await login(page,"manager-A");
+  expect((await post(path,{...body,destination:"external"})).status()).toBe(422);
+  const res=await post(path,body);
+  expect(res.status()).toBe(201);
+  const run=await res.json();
+  const other=await browser.newPage({baseURL:origin});
+  const worker=spawn(process.execPath,["--conditions=react-server","--import","tsx","src/worker/main.ts"],
+    {stdio:"inherit",env:{...process.env,NODE_OPTIONS:"",ENABLE_DEMO_CONTROLS:"true"}});
+  try {
+    await other.goto(run.learnerPath);
+    await other.getByRole("button",{name:/Open learner run-/}).click();
+    await expect(other).toHaveURL(/\/learn$/);
+    expect((await other.request.post(path+"/"+run.id+"/faults",{headers:{Origin:origin},data:{fault:"REFUND"}})).status()).toBe(403);
+    await expect.poll(async()=>(await query("SELECT * FROM incidents WHERE school_id=$1 AND closed_at IS NULL",[a.schoolId])).rowCount,
+      {timeout:18000}).toBe(1);
+    await page.goto("/ops");
+    await page.getByRole("link",{name:/Review 3 affected/}).click();
+    await expect(page.getByText(/3 orders · Owner operator-A/)).toBeVisible();
+    await expect(page.getByRole("link",{name:/Case ••/})).toHaveCount(3);
+    expect((await other.request.get(page.url())).status()).toBe(404);
+    await page.getByRole("checkbox").check();
+    await page.getByLabel("Reason to resume").fill("Reviewed the three isolated job failures");
+    await page.getByRole("button",{name:"Lift pause"}).click();
+    await expect(page.getByText(/Pause lifted/)).toBeVisible();
+  } finally {
+    await other.close();
+    if(worker.exitCode===null && !worker.signalCode) {worker.kill("SIGTERM");await once(worker,"exit");}
+  }
+});

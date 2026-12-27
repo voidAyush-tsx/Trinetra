@@ -58,3 +58,24 @@ test("two scans count three distinct failed orders and never enqueue repairs",as
   for(const table of ["tasks","operations","enrolments","inbox_messages"])
     expect((await query("SELECT * FROM "+table)).rowCount).toBe(0);
 });
+
+test("a pause established after policy blocks a ready repair before the grant",async()=>{
+  const {decideCase}=await import("../../src/server/cases");
+  const {repair,fixtureControls}=await import("../../src/server/repair");
+  const scope={schoolId:school,caseId:a.caseId,expectedVersion:1};
+  expect((await decideCase(scope,learner,{},fixtureControls)).state).toBe("READY");
+  await transaction(seedRun);
+  await transaction(seedRun);
+  await tick();
+  expect(await repair({caseId:a.caseId,expectedVersion:4})).toEqual({kind:"handoff"});
+  expect((await query("SELECT * FROM operations")).rowCount).toBe(0);
+});
+
+test("tuple cursor spans tied order dates and rechecks the overlapping window",async()=>{
+  for(let i=0;i<24;i++) await transaction(seedRun);
+  expect(await scan(school)).toBe(25);
+  expect(await scan(school)).toBe(0);
+  expect(await scan(school,true)).toBe(1);
+  expect(await scan(school,true)).toBe(25);
+  expect((await query("SELECT * FROM monitor_tasks WHERE school_id=$1",[school])).rowCount).toBe(26);
+});

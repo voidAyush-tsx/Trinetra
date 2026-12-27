@@ -10,7 +10,7 @@ export default defineConfig({
     env: {
       ENABLE_DEMO_SIGN_IN: "true", NODE_OPTIONS: "",
       APP_ENV: "test", CLOCK_MODE: "fixture", APP_ORIGIN: baseURL,
-      MODEL_MODE: "fixture", PAYMENTS_MODE: "fixture", ENABLE_DEMO_CONTROLS: "false",
+      MODEL_MODE: "fixture", PAYMENTS_MODE: "fixture", ENABLE_DEMO_CONTROLS: "true",
     },
   },
 });

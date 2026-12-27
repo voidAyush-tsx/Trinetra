@@ -8,16 +8,24 @@ async function launch() {
     throw Error("Local demo only");
   const browser=await chromium.launch({headless:false});
   try {
-    const learner=await browser.newContext();
-    const staff=await browser.newContext();
-    await Promise.all([[learner,"Start new learner run","/learn"],[staff,"operator-A","/ops"]].map(async pair=>{
-      const [context,name,path]=pair as [typeof learner,string,string];
+    async function open(name:string,path:string,heading:string) {
+      const context=await browser.newContext();
       const page=await context.newPage();
       await page.goto(url.origin+"/demo");
-      await page.getByRole("button",{name}).click({timeout:8000});
+      await page.getByRole("button",{name}).click({timeout:10000});
       await page.waitForURL(url.origin+path);
+      await page.getByRole("heading",{name:heading}).waitFor();
       page.on("close",()=>{ if (!browser.contexts().some(c=>c.pages().length)) void browser.close(); });
-    }));
+      return context;
+    }
+    const [learner,staff]=await Promise.all([
+      open("Start new learner run","/learn","Lesson 1 is locked"),
+      open("operator-A","/ops","School cases"),
+    ]);
+    if ((await learner.request.get(url.origin+"/api/ops/queue")).status()!==403 ||
+        (await staff.request.get(url.origin+"/api/inbox")).status()!==403) throw Error("Unexpected access");
+    console.log("Learner and operator views opened in separate contexts.");
+    if (process.argv.includes("--check")) await browser.close();
   } catch (error) {
     await browser.close();
     throw error;

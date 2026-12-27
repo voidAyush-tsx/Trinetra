@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "../loading-link";
 import { lessonOne, lessonPath } from "@/server/lesson";
 import type { ownedCourses } from "@/server/portal";
 
@@ -20,7 +20,7 @@ export function Course({allowed,order}:{allowed:boolean;order:Awaited<ReturnType
   const amount=new Intl.NumberFormat("en-IN",{style:"currency",currency:order.currency,minimumFractionDigits:0}).format(order.amount/100);
   return <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <div className="relative flex min-h-48 items-center overflow-hidden bg-teal-950 p-6 text-white sm:p-8">
+      <div className="relative flex min-h-36 sm:min-h-48 items-center overflow-hidden bg-teal-950 p-6 text-white sm:p-8">
         <div className="relative z-10">
           <p className="eyebrow text-teal-100">Cohort {order.cohort}</p>
           <h2 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">{order.title}</h2>
@@ -39,7 +39,9 @@ export function Course({allowed,order}:{allowed:boolean;order:Awaited<ReturnType
       </div>
       <div className="p-6 sm:p-8">{allowed?<div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-xl font-bold">Lesson 1 is available</h2>
-        <a href={lessonPath} className="action">Open Lesson 1 →</a></div>:<Locked/>}</div>
+        <a href={lessonPath} className="action">Open Lesson 1 →</a>
+        <Link className="back-link basis-full text-sm" href={`/support?course=${order.course}`}>Get help with this course</Link>
+      </div>:<Locked/>}</div>
     </section>
     <aside className="surface">
       <h2 className="text-xl font-bold">Order summary</h2>

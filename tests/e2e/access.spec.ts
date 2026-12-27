@@ -1,3 +1,6 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { test, expect, type Page } from "@playwright/test";
@@ -86,6 +89,144 @@ test("sessions rotate, staff read only their permitted records and cannot open c
   await expect(page.getByText(/review-school-A/)).toBeVisible();
   await expect(page.getByText(/review-school-B/)).toHaveCount(0);
   await verify(page, "DENIED");
+});
+
+test("isolated learner and operator follow one repair through a lost response", async ({page,browser})=>{
+  test.setTimeout(110000);
+  const staff=await browser.newPage({baseURL:origin,viewport:{width:1440,height:960}});
+  const directory=await mkdtemp(join(tmpdir(),"trinetra-private-"));
+  console.log("Private screenshots",directory);
+  async function capture(view:Page,name:string) {
+    expect(await view.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    await view.screenshot({path:join(directory,name+".png"),fullPage:true});
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const token=await login(page,"Start new learner run");
+  const staffToken=await login(staff,"operator-A");
+  expect(token===staffToken).toBe(false);
+  await expect(page.getByText("Lesson 1 is locked")).toBeVisible();
+  await expect(page.getByText("₹2,499")).toBeVisible();
+  await capture(page,"locked-390");
+  await page.getByRole("link",{name:"Report missing access"}).press("Enter");
+  await expect(page.getByRole("combobox",{name:"Course"})).toHaveValue(a.courseId);
+  const keys:string[]=[];
+  await page.route("**/api/cases",async route=>{
+    keys.push(route.request().headers()["idempotency-key"]);
+    if (keys.length===1) {
+      const committed=await route.fetch();
+      expect(committed.status()).toBe(202);
+      return route.abort("failed");
+    }
+    return route.continue();
+  });
+  const text="I paid ₹2,499 for SQL Basics yesterday, but Lesson 1 is locked.";
+  const box=page.getByLabel("What happened?");
+  await box.fill(text);
+  await capture(page,"support-390");
+  const send=page.getByRole("button",{name:"Send request"});
+  await send.click();
+  await expect(page.getByText(/Delivery unconfirmed/)).toBeVisible({timeout:10000});
+  await expect(box).toHaveValue(text);
+  await send.press("Enter");
+  await expect(page).toHaveURL(/support\/[a-f0-9-]+$/,{timeout:10000});
+  expect(keys).toEqual([expect.any(String),keys[0]]);
+  const url=page.url();
+  const id=url.split("/").pop()!;
+  await expect(page.getByRole("heading",{name:"Your request has been received."})).toBeVisible();
+  expect((await page.request.get("/api/ops/cases/"+id)).status()).toBe(403);
+  expect((await staff.request.get("/api/inbox")).status()).toBe(403);
+  expect((await query("SELECT 1 FROM case_triggers WHERE school_id=$1 AND case_id=$2",[a.schoolId,id])).rowCount).toBe(1);
+  const detail=staff.locator('a[href="/ops/cases/'+id+'"]');
+  await expect(detail).toBeVisible({timeout:14000});
+  await capture(staff,"queue-1440");
+  await detail.click();
+  await expect(staff.getByText("Not delivered")).toBeVisible({timeout:10000});
+  const worker=spawn(process.execPath,["--conditions=react-server","--import","tsx","src/worker/main.ts"],
+    {stdio:"inherit",env:{...process.env,NODE_OPTIONS:""}});
+  try {
+    await expect(page.getByRole("heading",{name:"Your SQL Basics access is back"})).toBeVisible({timeout:26000});
+    await expect(staff.getByText("Confirmed delivery and closed case")).toBeVisible({timeout:12000});
+    await expect(staff.getByText("Original term active")).toBeVisible();
+    await expect(staff.getByText("Grant recorded for independent checks")).toHaveCount(1);
+    await capture(staff,"receipt-1440");
+    await staff.setViewportSize({width:390,height:844});
+    await capture(staff,"receipt-390");
+    await page.reload();
+    await expect(page.getByRole("heading",{name:"Your SQL Basics access is back"})).toBeVisible();
+    await capture(page,"restored-390");
+    await page.getByRole("link",{name:"Open Lesson 1"}).click();
+    await expect(page.locator("code")).toContainText(marker);
+    await capture(page,"lesson-390");
+    await page.goto("/inbox");
+    await expect(page.getByText(/Your SQL Basics access is back/)).toBeVisible();
+    await page.getByRole("link",{name:"Reply to support"}).click();
+    await page.getByLabel("Reply to support").fill("I still see a lock.");
+    await page.getByRole("button",{name:"Send reply"}).click();
+    await expect(page.getByText("Reply received.")).toBeVisible();
+    await expect(page.getByRole("link",{name:"Open Lesson 1"})).toHaveCount(0);
+    await expect.poll(async()=> (await (await page.request.get("/api/cases/"+id)).json()).state,
+      {timeout:17000}).toBe("EXPLAINED");
+    await page.goto("/inbox");
+    await expect(page.getByText(/Your SQL Basics access is back/)).toHaveCount(0);
+    await login(page,"Start new learner run");
+    await expect(page.getByText("Lesson 1 is locked")).toBeVisible();
+    expect((await page.request.get("/api/cases/"+id)).status()).toBe(404);
+    await page.setViewportSize({width:1440,height:960});
+    await capture(page,"locked-1440");
+  } finally {
+    if (worker.exitCode===null && !worker.signalCode) {worker.kill("SIGTERM");await once(worker,"exit");}
+    await staff.close();
+  }
+});
+
+test("declined and stale proposals remain read-only history",async ({page,browser})=>{
+  test.setTimeout(75000);
+  const manager=await browser.newPage({baseURL:origin,viewport:{width:390,height:844}});
+  await login(manager,"manager-A");
+  const worker=spawn(process.execPath,["--conditions=react-server","--import","tsx","src/worker/main.ts"],
+    {stdio:"inherit",env:{...process.env,NODE_OPTIONS:""}});
+  try {
+    for (const stale of [false,true]) {
+      await login(page,"Start new learner run");
+      // Unclear intent requires real review under the existing agent policy.
+      const response=await page.request.post("/api/cases",{headers:{Origin:origin,"Idempotency-Key":"review"},
+        data:{message:"Please check my course.",courseHint:a.courseId}});
+      expect(response.status()).toBe(202);
+      const {caseId}=await response.json();
+      await page.goto("/support/"+caseId);
+      await expect(page.getByRole("heading",{name:"Waiting for a school manager"})).toBeVisible({timeout:18000});
+      await manager.goto("/ops?filter=awaiting_approval");
+      await manager.locator('a[href="/ops/cases/'+caseId+'"]').click();
+      await expect(manager.getByLabel("Decision reason")).toBeVisible();
+      if (stale) {
+        // Simulate a changed record in this disposable run only.
+        const changed=await query(`UPDATE payments p SET amount_refunded=1 FROM order_lines l JOIN cases c
+          ON c.school_id=l.school_id AND c.trusted_order_line_id=l.id
+          WHERE c.school_id=$1 AND c.id=$2 AND p.school_id=l.school_id AND p.order_id=l.order_id`,[a.schoolId,caseId]);
+        expect(changed.rowCount).toBe(1);
+      }
+      await manager.getByLabel("Decision reason").fill("Review the current school records.");
+      const result=manager.waitForResponse(r=>r.url().endsWith("/decision"));
+      await manager.getByRole("button",{name:stale?"Approve once":"Decline"}).click();
+      expect((await result).status()).toBe(stale?409:200);
+      await expect(manager.getByRole("heading",{name:stale?"Billing queue":"Support queue"})).toBeVisible();
+      await expect(page.getByRole("heading",{name:/checking why/})).toBeVisible({timeout:12000});
+      await expect(page.locator("main")).not.toContainText(/refund|billing|declined/i);
+      await manager.goto("/ops/approvals");
+      const archived=manager.getByRole("article").filter({hasText:stale?/stale/i:/declined/i});
+      await expect(archived).toHaveCount(1);
+      await expect(archived.getByRole("button")).toHaveCount(0);
+      await manager.goto("/ops?filter=handoff");
+      await expect(manager.locator('a[href="/ops/cases/'+caseId+'"]')).toBeVisible();
+      expect((await query("SELECT 1 FROM operations WHERE school_id=$1 AND case_id=$2",[a.schoolId,caseId])).rowCount).toBe(0);
+      await expect.poll(async()=> (await query("SELECT 1 FROM tasks WHERE school_id=$1 AND case_id=$2 AND completed_at IS NULL",
+        [a.schoolId,caseId])).rowCount,{timeout:12000}).toBe(0);
+    }
+  } finally {
+    if (worker.exitCode===null && !worker.signalCode) {worker.kill("SIGTERM");await once(worker,"exit");}
+    await manager.close();
+  }
 });
 
 test("bound probe and real lesson agree across identities, visibility changes and sign-out", async ({ page, browser }) => {

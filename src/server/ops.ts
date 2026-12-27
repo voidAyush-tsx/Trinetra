@@ -6,7 +6,7 @@ import { progress, success } from "./inbox";
 import type { Session } from "./sessions";
 
 const day = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",day:"numeric",month:"long",year:"numeric"});
-const mask = (kind:string, value:string|null) => value ? kind+"-••"+value.slice(-2) : "Unmatched";
+const mask = (kind:string, value:string|null) => value ? kind+"-••"+value.slice(value.length>12?-6:-2) : "Unmatched";
 
 type Review = {
   id:string; caseId:string; version:number; status:string; reason:string; title:string; learner:string;

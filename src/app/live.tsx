@@ -6,7 +6,13 @@ export function Live({id,sequence,state}:{id:string;sequence:number;state:string
   const router=useRouter();
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
-    if (["closed","explained","handoff","needs_identity"].includes(state.toLowerCase())) return;
+    const terminal=["closed","explained","handoff","needs_identity"].includes(state.toLowerCase());
+    if (terminal) {
+      // A reply from another context can reopen the case while this view is hidden.
+      const revisit=()=>{ if (!document.hidden) router.refresh(); };
+      document.addEventListener("visibilitychange",revisit);
+      return ()=>document.removeEventListener("visibilitychange",revisit);
+    }
     let cursor=sequence, delay=1500, stopped=false, running=false;
     let timer:ReturnType<typeof setTimeout>;
     const controller=new AbortController();
@@ -16,7 +22,7 @@ export function Live({id,sequence,state}:{id:string;sequence:number;state:string
       try {
         const path=id==="queue"?"/api/ops/queue":`/api/cases/${id}/events`;
         const res=await fetch(`${path}?after=${cursor}`,
-          {cache:"no-store",signal:controller.signal});
+          {cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])});
         if ([401,403,404].includes(res.status)) {
           stopped=true;
           router.refresh();

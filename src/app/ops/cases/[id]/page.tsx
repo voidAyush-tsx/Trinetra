@@ -31,6 +31,7 @@ export default async function CasePage({params}:PageProps<"/ops/cases/[id]">) {
       <h2 className="text-xl font-bold capitalize">{h.queue} queue</h2>
       <p className="my-2">Failed checks · {h.failedChecks.join(", ").replaceAll("_"," ")}</p>
       <p>{h.nextAction}</p>
+      <p className="mt-2 text-sm">{c.existingAccess} · Evidence {c.evidenceTimes.map(localTime).join(" · ") || "unavailable"}</p>
     </aside>}
     <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
       <div className="space-y-6">
@@ -51,6 +52,7 @@ export default async function CasePage({params}:PageProps<"/ops/cases/[id]">) {
               <strong className="text-teal-800">{e.actor}</strong><time>{localTime(e.at)}</time>
             </div>
             <p className="my-1 font-semibold">{e.title}{e.reason && " · "+e.reason}</p>
+            {e.fallback && <p className="text-sm text-amber-900">Model response unavailable or inconsistent. Fallback simulation used.</p>}
             <p className="text-sm text-slate-600">Source · {e.source}</p>
           </li>)}
         </ol>

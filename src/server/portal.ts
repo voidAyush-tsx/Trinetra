@@ -18,7 +18,9 @@ export async function ownedCourses(s:Session) {
 
 export async function restored(id:string) {
   const checks=(await verify(id,true).catch(()=>null))?.checks;
-  return !!(checks?.currentPayment && checks.exactEnrolment && checks.paidLesson && checks.repair && checks.noticeReceipt);
+  if (!(checks?.currentPayment && checks.exactEnrolment && checks.paidLesson && checks.repair && checks.noticeReceipt)) return false;
+  return (await query("SELECT 1 FROM cases WHERE school_id=$1 AND id=$2 AND state='closed'",
+    [lessonOne.schoolId,id])).rowCount===1;
 }
 
 type RequestRow={id:string;ref:string;state:string;sequence:number;updated:Date;opened:Date;reason:string};
@@ -26,8 +28,8 @@ export async function requests(s:Session,id?:string) {
   if (s.role!=="learner" || (id!==undefined && !z.uuid().safeParse(id).success)) return [];
   return (await query<RequestRow>(`SELECT c.id,c.ref,c.state,c.event_count AS sequence,c.updated_at AS updated,
     c.created_at AS opened,c.reason FROM cases c WHERE c.school_id=$1 AND c.learner_id=$2
-    AND ($3::uuid IS NULL OR c.id=$3) AND EXISTS (SELECT 1 FROM case_triggers t
-      WHERE t.school_id=c.school_id AND t.case_id=c.id AND t.learner_id=c.learner_id AND t.source='api')
+    AND ($3::uuid IS NULL OR c.id=$3) AND ($3::uuid IS NOT NULL OR EXISTS (SELECT 1 FROM case_triggers t
+      WHERE t.school_id=c.school_id AND t.case_id=c.id AND t.learner_id=c.learner_id AND t.source='api'))
     ORDER BY c.updated_at DESC,c.event_count DESC`,[s.schoolId,s.accountId,id])).rows;
 }
 

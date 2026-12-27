@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "../loading-link";
 import { notFound } from "next/navigation";
 import { viewer } from "@/server/auth-request";
 import { fingerprint } from "@/server/adapters/shared";

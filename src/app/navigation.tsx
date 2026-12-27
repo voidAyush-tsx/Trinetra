@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "./loading-link";
 import { usePathname } from "next/navigation";
 
 export function Navigation({learner,manager}:{learner:boolean;manager:boolean}) {

@@ -30,11 +30,12 @@ const reasons:Record<string,string>={
   MISSING_DATA:"Required records unavailable", DENIED:"Lesson permission denied",
 };
 
-type EventRow={sequence:number;kind:string;at:Date;reason:string|null;source:string|null};
+type EventRow={sequence:number;kind:string;at:Date;reason:string|null;source:string|null;fallback:boolean};
 export async function activity(s:Session,id:string,sequence:number) {
   if (s.role==="learner") throw Error("Staff only");
   const keys=[s.schoolId,id];
   const {rows}=await query<EventRow>(`SELECT e.sequence,e.kind,e.occurred_at AS at,
+    e.details->'agents'->'audit' @> '[{"mode":"fallback_simulation"}]' AS fallback,
     coalesce(e.details->'decision'->>'reason',e.details->>'reason',e.details->>'status') AS reason,
     (SELECT string_agg(DISTINCT f->>'source',', ' ORDER BY f->>'source')
       FROM jsonb_array_elements(v.value->'sources') f) AS source
@@ -45,10 +46,14 @@ export async function activity(s:Session,id:string,sequence:number) {
     const [actor,source,title]=actions[e.kind]??["Case service","Case history","Case updated"];
     const reason=e.reason && /^[a-zA-Z_]{1,45}$/.test(e.reason)?
       reasons[e.reason]??e.reason.toLowerCase().replaceAll("_"," "):null;
-    return {sequence:e.sequence,at:e.at,actor,source:e.source??source,title,reason};
+    const sources=e.source?.split(", ").map(name=>name==="payment"?"payments":name);
+    return {sequence:e.sequence,at:e.at,actor,source:sources?[...new Set(sources)].join(", "):source,
+      title,reason,fallback:e.fallback};
   });
   const {rows:[r]}=await query(`SELECT o.id AS grant_id,p.status,p.amount_refunded,p.refund_pending,p.disputed,
     n.id IS NOT NULL AS exact,m.receipt_ref,
+    (SELECT count(*) FROM payments other WHERE other.school_id=c.school_id
+      AND other.order_id=l.order_id AND other.captured)>1 AS conflicting,
     (SELECT e.value->>'reason' FROM evidence e WHERE e.school_id=c.school_id AND e.case_id=c.id
       AND e.source IN ('lesson_probe','delivery_probe') AND e.value->>'operationId'=o.id::text
       AND e.value->>'resourceId'=$3 AND e.value->>'learnerId'=c.learner_id::text
@@ -56,12 +61,12 @@ export async function activity(s:Session,id:string,sequence:number) {
     FROM cases c LEFT JOIN order_lines l ON l.school_id=c.school_id AND l.id=c.trusted_order_line_id
     LEFT JOIN operations o ON o.school_id=c.school_id AND o.case_id=c.id AND o.status='succeeded'
     LEFT JOIN payments p ON p.school_id=c.school_id AND p.order_id=l.order_id AND (p.id=o.payment_id OR o.id IS NULL)
-    LEFT JOIN enrolments n ON n.school_id=c.school_id AND n.order_line_id=l.id AND n.id=o.enrolment_id
+    LEFT JOIN enrolments n ON n.school_id=c.school_id AND n.order_line_id=l.id AND (o.id IS NULL OR n.id=o.enrolment_id)
       AND n.learner_id=c.learner_id AND n.active AND n.term_start<=$4 AND n.term_end>$4
     LEFT JOIN inbox_messages m ON m.school_id=c.school_id AND m.case_id=c.id AND m.learner_id=c.learner_id
       AND m.purpose='repair' AND m.delivered_at IS NOT NULL
     WHERE c.school_id=$1 AND c.id=$2 ORDER BY p.captured DESC LIMIT 1`,[...keys,lessonOne.lessonId,getClock().now()]);
-  const payment=r.disputed?"Disputed":r.amount_refunded>0?"Refund recorded":r.refund_pending?"Refund pending":
+  const payment=r.conflicting?"Multiple captures":r.disputed?"Disputed":r.amount_refunded>0?"Refund recorded":r.refund_pending?"Refund pending":
     ["captured","authorized","created","failed","refunded"].includes(r.status)?r.status:"Unconfirmed";
   return {events,receipt:[
     ["Payment",payment],["Grant",r.grant_id?"grant-••"+r.grant_id.slice(-8):"None recorded"],

@@ -90,6 +90,7 @@ it.each(["probe","notice"])("persists absolute %s retries and hands off",async k
   const clock = vi.spyOn(fixtureClock,"now").mockReturnValue(at(0));
   for (const delay of kind==="probe"?[5,20]:[10,60]) {
     await processRepairTask(fail);
+    expect(await inbox(learner)).toEqual([]);
     expect(await state()).toMatchObject({ state:kind==="probe"?"verifying":"notice_pending",due:at(delay),sent:0 });
     expect(await processRepairTask()).toBe(false);
     clock.mockReturnValue(at(delay));
@@ -161,4 +162,18 @@ it.each([1,2])("reconciles a rolled back local statement timeout with at most on
   expect((await query("SELECT last_value::int AS calls FROM cancellations")).rows[0].calls).toBe(2);
   expect(await state()).toMatchObject(faults===1 ? { state:"verifying",operations:1,grants:1 } :
     { state:"handoff",operations:0,grants:0 });
+});
+
+it.each(["deny","refund"])("suppresses stale confirmation after %s",async change=>{
+  await ready();
+  await repair(cmd);
+  await processRepairTask();
+  await processRepairTask();
+  expect((await inbox(learner))[0].body).toBe(success);
+  if (change==="deny") await deny();
+  else await refund();
+  const [message]=await inbox(learner);
+  expect(message.link).toBeNull();
+  expect(message.body).not.toContain("access is back");
+  expect(await state()).toMatchObject({state:"closed",grants:1,operations:1,sent:1});
 });

@@ -181,6 +181,13 @@ test("isolated learner and operator follow one repair through a lost response", 
     await expect(page.getByRole("link",{name:"Open Lesson 1"})).toHaveCount(0);
     await expect.poll(async()=> (await (await page.request.get("/api/cases/"+id)).json()).state,
       {timeout:17000}).toBe("EXPLAINED");
+    const reopened=await query(`SELECT
+      (SELECT count(*)::int FROM operations WHERE school_id=$1 AND case_id=$2) AS grants,
+      (SELECT count(*)::int FROM inbox_messages WHERE school_id=$1 AND case_id=$2 AND receipt_ref IS NOT NULL) AS receipts,
+      array_agg(kind ORDER BY sequence) FILTER (WHERE kind IN ('closed','reopened','reply')) AS history
+      FROM case_events WHERE school_id=$1 AND case_id=$2`,[a.schoolId,id]);
+    expect(reopened.rows[0]).toEqual({grants:1,receipts:1,history:["closed","reopened","reply"]});
+    await capture(page,"reopened-390");
     await page.goto("/inbox");
     await expect(page.getByText(/Your SQL Basics access is back/)).toHaveCount(0);
     await login(page,"Start new learner run");
@@ -432,7 +439,7 @@ test("only a local manager can create a fault run and review a three-order pause
     await page.getByRole("checkbox").check();
     await page.getByLabel("Reason to resume").fill("Reviewed the three isolated job failures");
     await page.getByRole("button",{name:"Lift pause"}).click();
-    await expect(page.getByText(/Pause lifted/)).toBeVisible();
+    await expect(page.getByRole("heading",{name:/Pause lifted/})).toBeVisible();
   } finally {
     await other.close();
     if(worker.exitCode===null && !worker.signalCode) {worker.kill("SIGTERM");await once(worker,"exit");}

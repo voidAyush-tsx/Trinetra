@@ -47,13 +47,19 @@ describe("local settings", () => {
 
   const gateway = {
     ...local, PAYMENTS_MODE: "razorpay_test", RAZORPAY_KEY_ID: "rzp_test_dummy",
-    RAZORPAY_KEY_SECRET: "dummy", RAZORPAY_WEBHOOK_SECRET: "dummy",
+    RAZORPAY_KEY_SECRET: "dummy", RAZORPAY_WEBHOOK_SECRET: "different",
+    RAZORPAY_ACCOUNT_ID:"acc_dummy",RAZORPAY_TEST_ORDER_ID:"order_dummy",RAZORPAY_TEST_PAYMENT_ID:"pay_dummy",
   };
 
   it.each(["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"])(
     "requires %s for the test gateway",
     key => expect(() => parseConfig({ ...gateway, [key]: "" })).toThrow(key),
   );
+
+  it("rejects shared secrets and untrusted link syntax",()=>{
+    expect(()=>parseConfig({...gateway,RAZORPAY_WEBHOOK_SECRET:"dummy"})).toThrow("RAZORPAY_WEBHOOK_SECRET");
+    expect(()=>parseConfig({...gateway,RAZORPAY_TEST_ORDER_ID:"order_foo/../charges"})).toThrow("RAZORPAY_TEST_ORDER_ID");
+  });
 
   it("keeps the model off when only test payments are configured", () => {
     expect(parseConfig(gateway).MODEL_MODE).toBe("fixture");

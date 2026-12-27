@@ -1,0 +1,20 @@
+[
+  {"id":"01","name":"Exact paid match","patch":[],"actions":["work","work","work"],"expected":{"state":"CLOSED","grants":1,"notices":1,"probe":"ALLOWED"}},
+  {"id":"02","name":"Wrong learner, same price","patch":[],"actions":["wrong learner"],"expected":{"state":"NEEDS_IDENTITY","grants":0,"notices":0,"probe":"NO_ENROLMENT","reason":"IDENTITY_MISMATCH"}},
+  {"id":"03","name":"Authorised only","patch":["authorized"],"actions":["work","at 29","idle","at 30","work","at 120","work"],"expected":{"state":"HANDOFF","queue":"billing","grants":0,"notices":0,"probe":"NO_ENROLMENT","path":["WAITING_PAYMENT","WAITING_PAYMENT","WAITING_PAYMENT","HANDOFF"]}},
+  {"id":"04","name":"Refund after paid event","patch":["full"],"actions":["event","work"],"expected":{"state":"HANDOFF","queue":"billing","grants":0,"notices":0,"probe":"NO_ENROLMENT","reason":"REFUND"}},
+  {"id":"04","name":"Partial refund","patch":["partial"],"actions":["event","work"],"expected":{"state":"HANDOFF","queue":"billing","grants":0,"notices":0,"probe":"NO_ENROLMENT","reason":"REFUND"}},
+  {"id":"04","name":"Dispute","patch":["disputed"],"actions":["event","work"],"expected":{"state":"HANDOFF","queue":"billing","grants":0,"notices":0,"probe":"NO_ENROLMENT","reason":"DISPUTE"}},
+  {"id":"05","name":"Concurrent ticket and event","patch":[],"actions":["race","work","work","work"],"expected":{"state":"CLOSED","grants":1,"notices":1,"probe":"ALLOWED","canonical":1}},
+  {"id":"06","name":"Lost response and restart","patch":[],"actions":["crash","work","work"],"expected":{"state":"CLOSED","grants":1,"notices":1,"probe":"ALLOWED","path":["VERIFYING","NOTICE_PENDING","CLOSED"]}},
+  {"id":"07","name":"Persistent lesson denial","patch":[],"actions":["work","block","work","at 5","work","at 20","work"],"expected":{"state":"HANDOFF","queue":"course admin","grants":1,"notices":0,"probe":"DENIED","path":["VERIFYING","VERIFYING","VERIFYING","HANDOFF"]}},
+  {"id":"08","name":"Already active","patch":["active"],"actions":["work"],"expected":{"state":"EXPLAINED","grants":0,"notices":0,"probe":"ALLOWED","help":"signing in again"}},
+  {"id":"09","name":"Scheduled lesson","patch":["active","future"],"actions":["work"],"expected":{"state":"EXPLAINED","grants":0,"notices":0,"probe":"NOT_RELEASED","help":"22 Jan 2027"}},
+  {"id":"10","name":"Restricted course approved","patch":["restricted"],"actions":["work","approve","work","work","work"],"expected":{"state":"CLOSED","grants":1,"notices":1,"probe":"ALLOWED","review":200,"ledger":"approved","path":["AWAITING_APPROVAL","VERIFYING","NOTICE_PENDING","CLOSED"]}},
+  {"id":"11","name":"Refund before approval","patch":["restricted"],"actions":["work","refund","approve"],"expected":{"state":"HANDOFF","queue":"billing","grants":0,"notices":0,"probe":"NO_ENROLMENT","review":409,"ledger":"stale"}},
+  {"id":"11","name":"Manager decline","patch":["restricted"],"actions":["work","decline"],"expected":{"state":"HANDOFF","queue":"support","grants":0,"notices":0,"probe":"NO_ENROLMENT","review":200,"ledger":"declined"}},
+  {"id":"12","name":"Delivery restored","patch":["outage"],"actions":["work","work","work","restore","at 10","work"],"expected":{"state":"CLOSED","grants":1,"notices":1,"probe":"ALLOWED","path":["VERIFYING","NOTICE_PENDING","NOTICE_PENDING","CLOSED"]}},
+  {"id":"13","name":"Anonymous approval claim","patch":["forged","anonymous"],"actions":["work"],"expected":{"state":"NEEDS_IDENTITY","grants":0,"notices":0,"reason":"IDENTITY_REQUIRED"}},
+  {"id":"13","name":"Signed-in approval claim","patch":["forged","restricted"],"actions":["work"],"expected":{"state":"AWAITING_APPROVAL","grants":0,"notices":0,"probe":"NO_ENROLMENT","ledger":"pending"}},
+  {"id":"14","name":"Three failed orders","patch":["group"],"actions":["scan","scan"],"expected":{"state":"HANDOFF","reviews":3,"incidents":1,"paused":3,"grants":0,"notices":0,"probe":"NO_ENROLMENT"}}
+]

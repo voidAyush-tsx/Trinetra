@@ -1,4 +1,5 @@
-import {expect,test} from "vitest";
+import {fixtureClock} from "../../src/server/clock";
+import {expect,test,vi} from "vitest";
 import {learner,login} from "./learner-fixture";
 import {query,transaction} from "../../src/server/db";
 import {schoolFixture,seedRun} from "../../src/server/fixtures";
@@ -78,4 +79,42 @@ test("tuple cursor spans tied order dates and rechecks the overlapping window",a
   expect(await scan(school,true)).toBe(1);
   expect(await scan(school,true)).toBe(25);
   expect((await query("SELECT * FROM monitor_tasks WHERE school_id=$1",[school])).rowCount).toBe(26);
+});
+
+test("a recent capture yields until grace expiry and re-reads the payment",async()=>{
+  const start=+fixtureClock.now();
+  const clock=vi.spyOn(fixtureClock,"now");
+  const orderId=a.purchases[1].orderId;
+  await query("UPDATE payments SET captured_at=$3 WHERE school_id=$1 AND order_id=$2",[school,orderId,new Date(start)]);
+  await ingest({schoolId:school,orderId,mode:"fixture",eventId:"fresh"});
+  await processMonitor(school);
+  clock.mockReturnValue(new Date(start+119000));
+  expect(await processMonitor(school)).toBe(false);
+  await query("UPDATE payments SET refund_pending=true WHERE school_id=$1 AND order_id=$2",[school,orderId]);
+  clock.mockReturnValue(new Date(start+120000));
+  expect(await processMonitor(school)).toBe(true);
+  expect((await query("SELECT * FROM detections")).rowCount).toBe(0);
+});
+
+test("a failure outside the ten-minute window stays an individual review",async()=>{
+  await query("UPDATE job_history SET observed_at=observed_at+interval '11 minutes' WHERE school_id=$1",[school]);
+  for(let i=0;i<3;i++) await transaction(seedRun);
+  await tick();
+  expect((await query("SELECT * FROM detections WHERE incident_id IS NOT NULL")).rowCount).toBe(3);
+});
+
+test("source uncertainty backs off and exhausts the task without inferring payment",async()=>{
+  const start=+fixtureClock.now();
+  const clock=vi.spyOn(fixtureClock,"now");
+  await query("UPDATE payments SET status='unknown' WHERE school_id=$1 AND order_id=$2",[school,a.primary.orderId]);
+  await ingest({schoolId:school,orderId:a.primary.orderId,mode:"fixture",eventId:"invalid-source"});
+  for(const seconds of [0,5,15]) {
+    clock.mockReturnValue(new Date(start+seconds*1000));
+    expect(await processMonitor(school)).toBe(true);
+    expect(await processMonitor(school)).toBe(false);
+  }
+  clock.mockReturnValue(new Date(start+60000));
+  expect(await processMonitor(school)).toBe(false);
+  expect((await query("SELECT attempts FROM monitor_tasks")).rows).toEqual([{attempts:3}]);
+  expect((await query("SELECT * FROM detections")).rowCount).toBe(0);
 });

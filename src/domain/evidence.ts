@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const source = z.enum(["orders", "payments", "payment", "risk", "enrolment", "lesson", "jobs"]);
-export const failure = z.enum(["UNAVAILABLE", "TIMEOUT", "INVALID", "INCOMPLETE", "STALE"]);
+export const failure = z.enum(["UNAVAILABLE", "TIMEOUT", "INVALID", "INCOMPLETE", "STALE", "UNAUTHORIZED", "RATE_LIMIT", "LINK_MISMATCH", "RISK_UNAVAILABLE"]);
 export const reason = z.enum(["JOB_FAILED", "UNKNOWN_CAUSE", "ACCOUNT_MISMATCH", "PAYMENT_PENDING",
   "FINANCIAL_HOLD", "ALREADY_ACTIVE", "RELEASE_LATER", "MISSING_DATA"]);
 export type Reason = z.infer<typeof reason>;
@@ -41,7 +41,7 @@ export const attempt = z.strictObject({
   captured: z.boolean(), capturedAt: instant.nullable(),
 });
 export const payment = attempt.extend({
-  amountRefunded: paise, refundPending: z.boolean(), disputed: z.boolean(),
+  amountRefunded: paise, refundPending: z.boolean().nullable(), disputed: z.boolean().nullable(),
 });
 export type Attempt = z.infer<typeof attempt>;
 export const attempts = z.strictObject({ complete: z.literal(true), items: z.array(attempt).max(10) });

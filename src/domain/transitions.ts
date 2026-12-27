@@ -22,7 +22,7 @@ export type CaseState = { state: State; version: number; retryUsed: boolean };
 export type Verification = { operationId: string; evidenceId: string; lessonAllowed: boolean };
 export type Change =
   | { type: "IDENTIFIED" | "INVESTIGATING" | "EXECUTING" | "OUTCOME_UNKNOWN" | "VERIFYING" | "REOPENED" }
-  | { type: "HANDOFF"; reason?: string; team?: "billing" | "support" }
+  | { type: "HANDOFF"; reason?: string; team?: "billing" | "support" | "course admin" }
   | { type: "DECIDED"; decision: Decision }
   | { type: "RETRY"; absenceConfirmed: boolean; safeToRetry: boolean; evidenceId: string }
   | { type: "NOTICE_PENDING"; verification: Verification }

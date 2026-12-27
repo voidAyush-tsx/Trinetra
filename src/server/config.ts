@@ -29,7 +29,10 @@ const fields = {
   ENABLE_DEMO_SIGN_IN: z.enum(["true", "false"]).default("false").transform(v => v === "true"),
   CLOCK_MODE: z.enum(["system", "fixture"]).default("system"),
   OPENAI_API_KEY: z.string().trim().optional(),
-  RAZORPAY_KEY_ID: z.string().trim().regex(/^(?:rzp_test_\w+)?$/).optional(),
+  RAZORPAY_KEY_ID: z.string().trim().regex(/^(?:rzp_test_[A-Za-z0-9]{1,80})?$/).optional(),
+  RAZORPAY_ACCOUNT_ID: z.string().trim().regex(/^(?:acc_[A-Za-z0-9]{1,80})?$/).optional(),
+  RAZORPAY_TEST_ORDER_ID: z.string().trim().regex(/^(?:order_[A-Za-z0-9]{1,80})?$/).optional(),
+  RAZORPAY_TEST_PAYMENT_ID: z.string().trim().regex(/^(?:pay_[A-Za-z0-9]{1,80})?$/).optional(),
   RAZORPAY_KEY_SECRET: z.string().trim().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().trim().optional(),
 };
@@ -48,6 +51,10 @@ const schema = z.strictObject(fields).superRefine((env, ctx) => {
   if (env.PAYMENTS_MODE === "razorpay_test") {
     if (!env.RAZORPAY_KEY_ID) invalid("RAZORPAY_KEY_ID");
     if (!env.RAZORPAY_KEY_SECRET) invalid("RAZORPAY_KEY_SECRET");
+    if (!env.RAZORPAY_ACCOUNT_ID) invalid("RAZORPAY_ACCOUNT_ID");
+    if (!env.RAZORPAY_TEST_ORDER_ID) invalid("RAZORPAY_TEST_ORDER_ID");
+    if (!env.RAZORPAY_TEST_PAYMENT_ID) invalid("RAZORPAY_TEST_PAYMENT_ID");
+    if (env.RAZORPAY_WEBHOOK_SECRET === env.RAZORPAY_KEY_SECRET) invalid("RAZORPAY_WEBHOOK_SECRET");
     if (!env.RAZORPAY_WEBHOOK_SECRET) invalid("RAZORPAY_WEBHOOK_SECRET");
   }
 });

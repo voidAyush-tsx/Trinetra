@@ -24,7 +24,7 @@ export default async function Request({params}:PageProps<"/support/[id]">) {
     <section className="surface" aria-live="polite">
       <p className="eyebrow">Course access · {c.ref}</p>
       <h1 className="title my-4">{verified?"Your SQL Basics access is back":c.state==="closed"?
-        "We couldn’t confirm access again.":description(c.state,c.reason)}</h1>
+        "We couldn’t confirm access again.":description(c.state,c.reason,c.release)}</h1>
       <p className="text-sm text-slate-600">Request received {localTime(c.opened)}</p>
       {verified && <><p className="mt-4">We checked that Lesson 1 opens on your account. Your confirmation is in your inbox.</p>
         <a className="action mt-6" href={lessonPath}>Open Lesson 1 →</a></>}

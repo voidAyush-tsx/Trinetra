@@ -1,5 +1,113 @@
 # TRINETRA build state
 
+**Step 07 complete · 2026-12-27.** Read [the build contract](TRINETRA.md)
+and the next numbered prompt before continuing. No later step started.
+
+## Run the three agents
+
+Use the existing Node 24.24.0, pnpm 12.16.1 and local PostgreSQL 16 service.
+The database was already running. See [Local start](#local-start) for initial
+setup. The SDK was added once with `pnpm add --save-exact openai` and pinned
+to 7.82.1 in package.json and pnpm-lock.yaml. On a fresh checkout install
+from that lock with `pnpm install --frozen-lockfile`.
+
+```bash
+export PATH=/tmp/trinetra06/node_modules/.bin:$PATH NEXT_TELEMETRY_DISABLED=1
+pnpm db:migrate
+APP_ENV=test pnpm db:migrate
+pnpm db:migrate
+pnpm exec vitest run tests/integration/agents.test.ts --reporter=verbose
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+pnpm test:e2e
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= OPENAI_API_KEY= pnpm build
+git diff --check f35b069
+git diff --cached --check
+```
+
+The verbose test prints the three pairs below from a disposable test
+schema. It signs in as a seeded learner, runs the actual bound adapters
+and inspects the decision event before the controller invokes the existing
+repair. It runs both worker tasks and verifies the delivered receipt in a
+fresh read. No model service is needed. The existing Step 06 demo commands
+still apply.
+
+## Step 07 implementation
+
+- `src/agents/{schemas,registry,provider,intake,investigator,verifier}.ts`
+  implement separate advisory nodes. `src/agents/prompts/{intake,investigator,verifier}.v1.ts`
+  contain the supplied system strings verbatim. There was no kit directory.
+  The strict PLAN and ASSESS schemas accept enumerated tools with no
+  arguments. The controller completes the mandatory set and runs a single
+  bound batch. Citation aliases are local to that assessment, with required
+  sources checked against deterministic facts. No agent has write tools.
+- `src/server/agent-controller.ts` binds the learner, school, case and
+  original report. Intake extracts only a small vocabulary and a language
+  hint. Names, free-form logs, amounts, payment identifiers and contact
+  details never enter provider requests. The pilot has one course alias C1.
+  Unrecognised phrasing can require human review. A course or order
+  ambiguity produces a single question.
+- `src/server/{cases,investigate,verify,outbox}.ts` and `src/domain/policy.ts`
+  use the existing financial checks, trusted decision, independent lesson
+  probe, operation and receipt. The investigator cannot upgrade a decision.
+  An unsupported automatic grant becomes AGENT_REVIEW. A stronger financial
+  hold remains in place. The worker checks the verifier against fresh proof
+  before delivery. Only the controller delivers and closes. A delivery-phase
+  inspection can read an already closed case for a matching receipt.
+- `src/server/staff.ts` and `src/app/ops/page.tsx` display the latest
+  agent mode to staff. DECIDED and agent_verification events include prompt
+  versions, phase, duration, attempts, mode, issue codes and validated
+  summaries. They exclude raw requests, rejected answers and reasoning.
+- `MODEL_MODE=fixture` is the default simulation. Optional openai mode
+  uses the server's OPENAI_API_KEY and LLM_MODEL (default gpt-5-mini).
+  The pinned SDK uses responses.parse with zodTextFormat, store disabled,
+  a 20-second timeout, 1,000 output tokens and zero SDK retries. One local
+  schema retry is allowed. Migration `db/migrations/005_agent_budget.sql`
+  adds a durable counter. The controller reserves at most 12 requests per
+  school and case including retries. Budget exhaustion, provider failure
+  or unsupported claims produce a labelled simulation fallback and stop
+  additional provider calls in the run. A degraded run cannot authorize
+  a new unattended grant. Existing approval checks still apply.
+- Tests are in `tests/unit/agents.test.ts`, `tests/integration/agents.test.ts`
+  and the migration list in `tests/integration/persistence.test.ts`.
+
+## Step 07 acceptance
+
+| Status | Result |
+| --- | --- |
+| PASS | Migration 005 applied to both local databases. Development rerun applied zero. Lint, strict typecheck, 107 unit, 64 PostgreSQL and 5 Chromium tests, production build and whitespace checks passed. All 176 tests ran. |
+| PASS | English, Hindi and Hinglish, fake approval, missing failure log, invalid tool, fabricated and insufficient citations, malformed JSON, timeout, exhausted budget, false verification and financial hold precedence. SDK parsing used an in-memory transport. |
+| BLOCKED | None outstanding. |
+| NOT RUN | Live model or payment provider calls, real customer contact, financial operations, deployment and later steps. Synthetic records, failure injection and mocked provider responses only. |
+
+### Manual verification and redacted pairs
+
+I inspected the verbose fixture output. E6 showed one correlated failure
+and E4 showed confirmed absence in the investigation. In the later verifier
+snapshot E4 instead referred to the delivered receipt. The test checked
+zero model requests, zero grants at decision time, then one grant, one
+operation and one delivered message after controller execution.
+
+```json
+{"role":"intake","mode":"simulation","input":{"ticketText":"paid locked","identityStatus":"verified","courseAliases":["C1"],"languageHint":"English","ambiguousOrder":false},"output":{"intent":"MISSING_ACCESS","courseAlias":"C1","missing":[],"next":"INVESTIGATE"}}
+```
+
+```json
+{"role":"investigator","mode":"simulation","input":{"mode":"ASSESS","evidence":[{"ref":"E1","source":"order","value":{"owned":true,"single":true}},{"ref":"E2","source":"payments","value":{"captures":1,"captured":true,"status":"captured","fullMatch":true,"refund":false,"dispute":false,"accountMismatch":false}},{"ref":"E3","source":"risk","value":{"flagged":false,"cancelled":false}},{"ref":"E4","source":"enrolment","value":"absent"},{"ref":"E5","source":"lessonRules","value":{"published":true,"preview":false,"blocked":false,"prerequisite":false,"future":false}},{"ref":"E6","source":"jobHistory","value":{"total":1,"correlatedFailures":1}}]},"output":{"diagnosis":"JOB_FAILED","evidenceRefs":["E1","E2","E3","E4","E5","E6"],"unknowns":[],"suggestedNext":"POLICY"}}
+```
+
+```json
+{"role":"verifier","mode":"simulation","input":{"mode":"ASSESS","delivery":true,"evidence":[{"ref":"E1","check":"currentPayment","passed":true},{"ref":"E2","check":"exactEnrolment","passed":true},{"ref":"E3","check":"paidLesson","passed":true},{"ref":"E4","check":"noticeReceipt","passed":true}],"repair":true,"retryAvailable":true,"explanation":null},"output":{"outcome":"VERIFIED","failedChecks":[],"evidenceRefs":["E1","E2","E3","E4"],"template":"RESTORED","handoff":null}}
+```
+
+The checkout included pending Step 06 work at f35b069. Git staging and
+HEAD changed independently to bc56cb4 while checks ran. I issued no Git
+write commands. The change since f35b069 includes previously pending files.
+
+## Archived Step 06 handoff
+
 **Step 06 complete · 2026-12-27.** Read [the build contract](TRINETRA.md)
 and the next numbered prompt before continuing. No later step started.
 

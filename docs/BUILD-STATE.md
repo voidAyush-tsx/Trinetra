@@ -1,5 +1,86 @@
 # TRINETRA build state
 
+**Step 08 complete · 2026-12-27.** Read [the contract](TRINETRA.md)
+before continuing. No later step started.
+
+## Durable workflow
+
+- package.json and pnpm-lock.yaml pin @langchain/langgraph 1.8.2,
+  @langchain/langgraph-checkpoint-postgres 1.2.0 and @langchain/core 1.5.7.
+  The worker sets up PostgreSQL checkpoints in the active schema.
+- db/migrations/006_workflow_runs.sql and src/workflow/{graph,state,nodes,
+  routing,checkpoint,tasks}.ts give each run a server-generated task UUID
+  as its thread. The graph reconciles application records before resuming.
+  Checkpoints omit complaint text and credentials. Recursion is capped at
+  24 steps and investigations at six passes. Review saves a proposal before
+  interrupting. Internal resumeReview requires a stored, current manager
+  approval. Reinvestigation and execution revalidate eligibility.
+- src/worker/main.ts, src/server/{lease,db,cases,outbox,agent-controller}.ts
+  and src/agents/investigator.ts connect the existing agents and repair
+  paths. Claims skip locked rows. Database wall time governs 12-second
+  leases renewed every four seconds. Lease and version checks fence commits.
+  The application clock controls due times, including 1–60 second error
+  backoff. A fixed demo clock must advance for delayed jobs to become due.
+- src/server/case-api.ts and route.ts under src/app/api/{cases,cases/[id],
+  cases/[id]/events,cases/[id]/replies,inbox} expose scoped projections.
+  POST /api/cases takes a same-origin learner session, Idempotency-Key
+  and JSON with message and optional courseHint UUID. Poll the returned
+  statusUrl and append /events?after=1 for subsequent events. Replies
+  accept a message. Per-account minute limits are 20 mutations and 180 reads.
+
+## Reproduce Step 08
+
+Use Node 24.24.0, pnpm 12.16.1 and local PostgreSQL 16. See
+[Local start](#local-start) for initial setup. Install from the lockfile
+with pnpm install --frozen-lockfile on a fresh checkout. For a seeded
+local demo run pnpm demo:local in one terminal and pnpm worker in another.
+The isolated Playwright test starts its own server and workers.
+
+Commands used here included the initial dependency install and these checks.
+
+```bash
+export PATH=/tmp/trinetra06/node_modules/.bin:$PATH NEXT_TELEMETRY_DISABLED=1
+pnpm add --save-exact @langchain/langgraph @langchain/langgraph-checkpoint-postgres @langchain/core
+pnpm db:migrate
+APP_ENV=test pnpm db:migrate
+pnpm db:migrate
+pnpm exec vitest run tests/integration/workflow.test.ts --reporter=verbose
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+pnpm test:e2e
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= OPENAI_API_KEY= pnpm build
+git diff --check 081f060
+git diff --cached --check
+```
+
+**PASS** Migration 006 applied in both databases and the repeat applied
+zero. Lint, typecheck, 107 unit, 67 integration and five browser tests,
+production build and whitespace checks passed. The three focused workflow
+tests are included in the 67. tests/integration/{persistence,workflow}.test.ts
+cover migration history, a restricted approval interrupt with zero grants,
+invalid review rejection, same-thread approved resume, timed waits and
+expired lease recovery.
+
+**Manual verification** Inspected the HTTP event trace printed by
+tests/e2e/access.spec.ts after the SQL Basics complaint. It showed
+duplicate_report → identified → investigating → decided → executing →
+verifying → agent_verification → notice_pending → agent_verification →
+closed. In a disposable schema tests/e2e/crash-worker.ts killed the worker
+after the grant commit. The restarted worker retained the operation ID.
+Assertions found one original-term enrolment, one inbox receipt and the
+protected SQL marker only after access was allowed. The test also checked
+reply reopening, isolation, rate limits and idempotency.
+
+**BLOCKED** None for local acceptance.
+
+**NOT RUN** Live provider calls, real financial actions and deployment.
+The school-A pilot used synthetic payments, simulated agents and a stored
+fixture manager decision. Review has no new public endpoint or UI.
+
+## Archived Step 07 handoff
+
 **Step 07 complete · 2026-12-27.** Read [the build contract](TRINETRA.md)
 and the next numbered prompt before continuing. No later step started.
 

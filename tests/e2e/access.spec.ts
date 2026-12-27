@@ -170,6 +170,14 @@ test("bound probe and real lesson agree across identities, visibility changes an
     await expect(inbox).toContainText("Your access request is still open.");
     expect((await page.request.post(statusUrl+"/replies",{headers,data:{message:"Still locked"}})).status()).toBe(202);
     expect((await (await page.request.get(statusUrl)).json()).state).toBe("REOPENED");
+    expect((await page.request.get(statusUrl+"/events?after=-1")).status()).toBe(422);
+    const unrelated = await other.request.post("/api/cases",{data,headers});
+    expect(unrelated.status()).toBe(202);
+    expect((await unrelated.json()).caseId).not.toBe(caseId);
+    expect((await other.request.post(statusUrl+"/replies",{headers,data:{message:"Not mine"}})).status()).toBe(404);
+    await query("UPDATE api_limits SET requests=20,window_start=date_trunc('minute',clock_timestamp()) WHERE school_id=$1 AND account_id=$2 AND mutation",
+      [a.schoolId,a.purchases[1].learnerId]);
+    expect((await other.request.post("/api/cases",{data,headers})).status()).toBe(429);
     await query("UPDATE lessons SET published=false WHERE school_id=$1 AND id=$2", [a.schoolId, a.lessonId]);
     await verify(page, "DENIED");
     await query("UPDATE lessons SET published=true WHERE school_id=$1 AND id=$2", [a.schoolId, a.lessonId]);

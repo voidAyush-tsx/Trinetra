@@ -1,5 +1,99 @@
 # TRINETRA build state
 
+**Step 06 complete · 2026-12-27.** Read [the build contract](TRINETRA.md)
+and the next numbered prompt before continuing. No later step started.
+
+## Reproduce the repair
+
+Use Node 24 and pnpm 12.16.1. See [Local start](#local-start) for a fresh
+checkout. The temporary Node directory from Step 05 had expired. This
+host used the following commands with the existing local service and .env.
+
+```bash
+npm install --prefix /tmp/trinetra06 --no-audit --no-fund --ignore-scripts node-linux-x64@24
+export PATH=/tmp/trinetra06/node_modules/.bin:$PATH NEXT_TELEMETRY_DISABLED=1
+docker start trinetra-db-1
+pnpm db:migrate
+APP_ENV=test pnpm db:migrate
+pnpm db:migrate
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+pnpm test:e2e
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= pnpm build
+git diff --check ee95f42
+git diff --cached --check
+```
+
+The repeatable demonstration is `pnpm test:e2e`. Chromium signs in as
+learner-17, checks locked HTML and RSC, runs the server command, reads the
+protected SQL marker, follows the delivered inbox link and replies to reopen.
+Browser and integration tests use disposable schemas in the test database.
+The persistent demo data is preserved. No public grant route was added.
+
+## Step 06 implementation
+
+- `db/migrations/004_repair.sql` links operations to their original grant,
+  payment, proposal and case version. It records approval consumption,
+  retry timing and a school pause. It limits pending tasks and dispatches.
+- `src/server/repair.ts` exports the internal fixture command
+  `repair({caseId, expectedVersion, proposalRef?})`. Use `fixtureControls`
+  explicitly with `decideCase` to produce READY for the local pilot.
+  Step 05's default controls still deny unavailable adapters. The pilot is
+  bound to School A's SQL Basics and requires a current learner session.
+  It fetches before locking, locks the case and original line in order and
+  repeats fixture reads in the transaction. Local SHARE locks guard against
+  concurrent inserts into evidence sources. This is a coarse local strategy.
+  No atomicity is assumed for external providers.
+- The operation key hashes school, mode, original line, learner, course,
+  original term and GRANT. The transaction writes the original-term
+  enrolment, operation, approval consumption if required, case events and
+  verification task. An existing outside grant is re-investigated without
+  counting it. A timeout reconciles on a new connection transaction, with
+  one conditional retry and a final read or handoff.
+- `src/server/verify.ts`, `lesson.ts` and `adapters/shared.ts` reuse the
+  actual permission reader in a separate read-only repeatable snapshot.
+  `src/server/outbox.ts` checks fresh evidence again under lock. A failed
+  probe retries at 5 and 20 seconds from the first failure. Notice failures
+  retry at 10 and 60 seconds. Billing risks stop delivery. There is no revoke.
+- `src/server/inbox.ts` and `src/app/learn/page.tsx` expose delivered
+  messages only to the original authenticated learner. The server builds
+  the lesson link. A same-issue reply reopens and preserves the prior receipt.
+  `src/domain/transitions.ts` and `src/server/cases.ts` support reinvestigation,
+  reasoned handoff and closure within the delivery transaction.
+- `src/worker/main.ts` polls only the two repair task kinds. Run
+  `APP_ENV=test CLOCK_MODE=fixture MODEL_MODE=fixture PAYMENTS_MODE=fixture pnpm worker`
+  alongside `pnpm demo` for the same fixture environment. The fixed clock
+  stays still. Retry tests advance it explicitly. With system time the
+  worker follows wall time. The worker never initiates a grant.
+- Tests changed in `tests/integration/{repair,persistence}.test.ts` and
+  `tests/e2e/access.spec.ts`. No repository dependency changes.
+
+## Step 06 acceptance
+
+| Status | Result |
+| --- | --- |
+| PASS | Migration 004 applied in both local databases. Rerun applied zero. Lint, typecheck, 91 unit, 54 integration, 5 Chromium, production build and whitespace checks passed. No skipped tests in the final suites. |
+| PASS | Concurrent commands and lost acknowledgement return one reference. Simulated PostgreSQL timeouts roll back partial grants. One retry succeeds or hands off after the second failure. Approval consumption, pre-existing access, changed risk, denied lesson, notice retries, scoped inbox and reopening were checked. |
+| PASS | The locked route returned HTTP 200 with no protected marker. The same learner saw the marker after repair. The second learner remained locked. |
+| BLOCKED | None outstanding. |
+| NOT RUN | External gateways or models, real customer contact, real financial operations, deployment and later steps. Failure injection, time advances, approvals and provider data were synthetic. |
+
+Manual check on this host used the temporary harness
+`node --conditions=react-server --import tsx /tmp/trinetra06/manual.cjs`.
+In a fresh disposable schema, case-041 moved from NO_ENROLMENT to ALLOWED
+and replay returned the same operation. A separately started worker picked up
+the committed task, verified access, delivered one receipt and closed the
+case. The original expiry remained 2027-06-30T18:30:00Z (1 July, midnight
+IST). The worker stopped and the harness removed its own schema.
+
+The checkout started at ee95f42. HEAD moved independently to f35b069 during
+implementation. No staging, commit, push or deployment command was issued
+by this assistant. Include untracked files when reviewing the full change.
+
+## Archived Step 05 handoff
+
 **Step 05 complete · 2026-12-25.** Read [the build contract](TRINETRA.md)
 and the next numbered prompt before continuing. No later step has started.
 

@@ -1,3 +1,4 @@
+import { processRepairTask } from "../server/outbox";
 import { loadEnvConfig } from "@next/env";
 import { setTimeout as delay } from "node:timers/promises";
 import { getConfig } from "../server/config";
@@ -14,9 +15,16 @@ async function main() {
     let idleMs = 1000;
     while (!stop.signal.aborted) {
       const ready = await checkDatabase();
+      if (ready) {
+        try {
+          if (await processRepairTask()) { idleMs = 1000; continue; }
+        } catch {
+          console.error("Repair task interrupted. Pending work remains in PostgreSQL.");
+        }
+      }
       console.log(`Worker heartbeat | idle | database ${ready ? "ready" : "unavailable"}`);
       await delay(idleMs, undefined, { signal: stop.signal });
-      idleMs = Math.min(idleMs * 2, 30_000);
+      idleMs = Math.min(idleMs * 2, 2000);
     }
   } catch (error) {
     if (!stop.signal.aborted) throw error;

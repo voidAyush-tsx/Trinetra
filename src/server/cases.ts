@@ -7,7 +7,7 @@ import { transition, type CaseState, type Change } from "../domain/transitions";
 import { fingerprint } from "./adapters/shared";
 import { getClock } from "./clock";
 import { transaction } from "./db";
-import { readInvestigation } from "./investigate";
+import { investigateTicket } from "./agent-controller";
 import { lessonOne, probeLesson } from "./lesson";
 import { currentPolicy } from "./queries";
 import type { Session } from "./sessions";
@@ -33,7 +33,7 @@ export async function lock(client: PoolClient, scope: Scope) {
 // Private to the controller. A decision and its evidence, version, event and
 // delayed recheck commit together. Never accept a serialized decision from a caller.
 export async function save(client: PoolClient, scope: Scope, current: CaseState, change: Change, at: Date,
-  lineId: string | null = null) {
+  lineId: string | null = null, agents?: Awaited<ReturnType<typeof investigateTicket>>["agents"]) {
   const next = transition(current, current.version, change);
   const decision = change.type === "DECIDED" ? change.decision : null;
   const team = next.state === "HANDOFF" ? (change.type === "HANDOFF" ? change.team : decision?.team) ?? "support" : null;
@@ -50,7 +50,7 @@ export async function save(client: PoolClient, scope: Scope, current: CaseState,
   if (updated.rowCount !== 1) throw Error("Case version conflict");
   await client.query(`INSERT INTO case_events(school_id,case_id,case_version,kind,occurred_at,details)
     VALUES ($1,$2,$3,$4,$5,$6)`, [...keys, next.version, change.type.toLowerCase(), at,
-    { from: current.state, to: next.state, ...change }]);
+    { from: current.state, to: next.state, ...change, agents }]);
   if (current.state === "WAITING_PAYMENT") {
     await client.query(`UPDATE tasks SET completed_at=$3 WHERE school_id=$1 AND case_id=$2
       AND kind='policy_recheck' AND completed_at IS NULL`, [...keys, at]);
@@ -85,7 +85,7 @@ const offline: Controls = { ...defaults, idempotentAdapter: false, verifierAvail
 // holding a pooled connection while waiting for independent sources.
 export async function decideCase(scope: Scope, session: Session | null,
   selection: { courseHint?: string; choice?: string } = {}, controls: Controls = offline) {
-  const read = await readInvestigation(session?.schoolId === scope.schoolId ? session : null,
+  const { read, agents } = await investigateTicket(session?.schoolId === scope.schoolId ? session : null,
     { ...selection, caseId: scope.caseId }, controls.freshnessMs);
   let probe: PolicyInput["probe"] = null;
   if (session && read.kind === "collected" && read.value.enrolment === "active" && controls.verifierAvailable) {
@@ -135,16 +135,27 @@ export async function decideCase(scope: Scope, session: Session | null,
       restricted, previousGrant, probe, firstWaitAt: row.firstWaitAt?.getTime() ?? null,
       identity: mismatch ? "mismatch" : active ? "verified" : "missing", evidence,
     });
+    // Advisory outputs can only restrict a deterministic grant. Preserve
+    // financial holds, identity blocks and fresh, scoped human approvals.
+    if (agents.review && decision.reason !== "APPROVED" &&
+        (decision.kind === "ALLOW" || (agents.audit.some(a => a.issue === "MISMATCH") &&
+          (decision.kind === "WAIT" || decision.kind === "EXPLAIN")))) {
+      delete decision.nextCheckAt;
+      delete decision.explanation;
+      decision.kind = "REVIEW";
+      decision.reason = "AGENT_REVIEW";
+      decision.ruleIds.push("AGENT_REVIEW");
+    }
     let state: CaseState = row;
     if (state.state === "OPEN" || state.state === "NEEDS_IDENTITY") {
       if (active && decision.kind !== "CLARIFY") state = await save(client, scope, state, { type: "IDENTIFIED" }, at);
-      else if (state.state === "NEEDS_IDENTITY") return { state: state.state, version: state.version, decision };
+      else if (state.state === "NEEDS_IDENTITY") return { state: state.state, version: state.version, decision, agents };
     }
     if (state.state !== "OPEN" && state.state !== "INVESTIGATING") {
       state = await save(client, scope, state, { type: "INVESTIGATING" }, at);
     }
-    const next = await save(client, scope, state, { type: "DECIDED", decision }, at, lineId);
-    return { state: next.state, version: next.version, decision };
+    const next = await save(client, scope, state, { type: "DECIDED", decision }, at, lineId, agents);
+    return { state: next.state, version: next.version, decision, agents };
   });
 }
 

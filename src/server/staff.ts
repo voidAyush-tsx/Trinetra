@@ -4,8 +4,14 @@ import type { Session } from "./sessions";
 
 export async function staffRecords(session: Session) {
   if (session.role !== "operator" && session.role !== "manager") return null;
-  const cases = await query<{ ref: string; state: string; updated_at: Date }>(
-    "SELECT ref, state, updated_at FROM cases WHERE school_id=$1 ORDER BY updated_at DESC",
+  const cases = await query<{ ref: string; state: string; updated_at: Date; agent_mode: string | null }>(
+    `SELECT c.ref,c.state,c.updated_at,(
+       SELECT CASE WHEN e.details->'agents'->'audit' @> '[{"mode":"fallback_simulation"}]' THEN 'Fallback simulation'
+         WHEN e.details->'agents'->'audit' @> '[{"mode":"openai"}]' THEN 'OpenAI'
+         ELSE 'Fixture simulation' END
+       FROM case_events e WHERE e.school_id=c.school_id AND e.case_id=c.id AND e.details ? 'agents'
+       ORDER BY e.sequence DESC LIMIT 1) AS agent_mode
+     FROM cases c WHERE c.school_id=$1 ORDER BY c.updated_at DESC`,
     [session.schoolId]);
   const proposals = session.role === "manager" ? await query<{ ref: string; action: string; policy_version: number }>(
     `SELECT c.ref, p.action, p.policy_version FROM proposals p

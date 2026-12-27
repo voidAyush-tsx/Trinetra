@@ -1,6 +1,6 @@
 import "server-only";
 import { getClock } from "./clock";
-import { query } from "./db";
+import { checked } from "./adapters/shared";
 import { schoolFixture } from "./fixtures";
 import { evaluateLessonAccess, type AccessReason } from "./permissions";
 import type { Session } from "./sessions";
@@ -26,7 +26,7 @@ export async function probeLesson(subject: Session, target: Target): Promise<Che
       target.lessonId !== lessonOne.lessonId) {
     return { resourceId: null, reason: "DENIED", checkedAt: clock.now() };
   }
-  const { rows } = await query<Row>(`
+  const { rows } = await checked(client => client.query<Row>(`
     SELECT l.school_id, l.course_id, l.id AS lesson_id, l.published, l.is_preview,
            l.release_at, l.prerequisite_id, e.learner_id, e.cohort, e.active, e.term_start, e.term_end,
            EXISTS (SELECT 1 FROM permission_overrides p
@@ -37,7 +37,7 @@ export async function probeLesson(subject: Session, target: Target): Promise<Che
       AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
     LEFT JOIN enrolments e ON e.school_id=l.school_id AND e.course_id=l.course_id AND e.learner_id=a.id
     WHERE l.school_id=$1 AND l.course_id=$3 AND l.id=$4`,
-  [subject.schoolId, subject.accountId, target.courseId, target.lessonId, subject.sessionId]);
+  [subject.schoolId, subject.accountId, target.courseId, target.lessonId, subject.sessionId]));
   const checkedAt = clock.now();
   // Multiple original terms are ambiguous in this one-time purchase fixture.
   if (rows.length !== 1) return { resourceId: null, reason: "UNKNOWN", checkedAt };

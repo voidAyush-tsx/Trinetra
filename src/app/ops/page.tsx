@@ -17,6 +17,7 @@ export default async function Operations() {
         {records.cases.map(item => (
           <li key={item.ref} className="flex flex-wrap items-center gap-4 py-4">
             <strong>{item.ref}</strong>
+            {item.agent_mode && <span className="text-sm">{item.agent_mode}</span>}
             <span className="rounded-full bg-teal-50 px-3 py-1 text-teal-900">{item.state}</span>
             <span className="text-sm text-slate-600">{localTime(item.updated_at)}</span>
           </li>

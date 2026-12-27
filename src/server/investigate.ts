@@ -115,7 +115,7 @@ function summarize(line: Line, facts: Collection, time: string) {
 const ownedCase = `FROM cases c
   JOIN accounts a ON a.school_id=c.school_id AND a.id=c.learner_id AND a.role='learner'
   JOIN sessions s ON s.school_id=c.school_id AND s.account_id=c.learner_id AND s.id=$4
-  WHERE c.school_id=$1 AND c.id=$2 AND c.learner_id=$3 AND c.closed_at IS NULL
+  WHERE c.school_id=$1 AND c.id=$2 AND c.learner_id=$3
     AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()`;
 
 const unavailable = () => ({ kind: "unavailable", reason: "MISSING_DATA" } as const);
@@ -123,7 +123,7 @@ const signIn = () => ({ kind: "sign_in" } as const);
 const choiceFor = (line: Line) => fingerprint([line.schoolId, line.learnerId, line.lineId]);
 
 // Server integration entry point. Session comes from resolveSession, never request JSON.
-export async function readInvestigation(session: Session | null, input: z.input<typeof request>, freshnessMs: number) {
+export async function readInvestigation(session: Session | null, input: z.input<typeof request>, freshnessMs: number, includeClosed = false) {
   const who = learnerSession.safeParse(session);
   const args = request.safeParse(input);
   if (!who.success || who.data.schoolId !== lessonOne.schoolId) return signIn();
@@ -133,7 +133,7 @@ export async function readInvestigation(session: Session | null, input: z.input<
   const scope = [learner.schoolId, caseId, learner.accountId, learner.sessionId];
 
   try {
-    const owned = await checked(client => client.query(`SELECT c.trusted_order_line_id AS id ${ownedCase}`, scope));
+    const owned = await checked(client => client.query(`SELECT c.trusted_order_line_id AS id ${ownedCase} AND ($5 OR c.closed_at IS NULL)`, [...scope,includeClosed]));
     if (owned.rowCount !== 1) return signIn();
     const trusted = z.strictObject({ id: z.uuid().nullable() }).parse(owned.rows[0]);
     const orders = await listOwnedOrderLines(learner, courseHint);

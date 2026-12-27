@@ -1,3 +1,6 @@
+import { decideCase } from "../../src/server/cases";
+import { fixtureControls, repair } from "../../src/server/repair";
+import { processRepairTask } from "../../src/server/outbox";
 import { test, expect, type Page } from "@playwright/test";
 import { closePool, query } from "../../src/server/db";
 import { schoolFixture } from "../../src/server/fixtures";
@@ -113,9 +116,20 @@ test("bound probe and real lesson agree across identities, visibility changes an
     await login(other, "learner-18");
     await verify(other, "NO_ENROLMENT");
     // All mutations below target the disposable browser schema only.
-    await query(`INSERT INTO enrolments(school_id,order_line_id,learner_id,course_id,cohort,term_start,term_end,granted_at)
-      SELECT school_id,id,learner_id,course_id,cohort,term_start,term_end,$3
-      FROM order_lines WHERE school_id=$1 AND id=$2`, [a.schoolId, a.primary.lineId, a.reportedAt]);
+    const ready = await decideCase({ schoolId:a.schoolId, caseId:a.caseId, expectedVersion:1 },bound,{},fixtureControls);
+    expect(ready.state).toBe("READY");
+    expect((await repair({ caseId:a.caseId,expectedVersion:ready.version })).kind).toBe("committed");
+    await verify(page, "ALLOWED");
+    await processRepairTask();
+    await processRepairTask();
+    await page.goto("/learn");
+    const inbox = page.locator("section").filter({ hasText: "Support inbox" });
+    await expect(inbox).toContainText("Your SQL Basics access is back.");
+    await inbox.getByRole("link").click();
+    await expect(page.locator("code")).toContainText(marker);
+    await page.goto("/learn");
+    await inbox.getByRole("button").click();
+    await expect(inbox).toContainText("Your access request is still open.");
     await query("UPDATE lessons SET published=false WHERE school_id=$1 AND id=$2", [a.schoolId, a.lessonId]);
     await verify(page, "DENIED");
     await query("UPDATE lessons SET published=true WHERE school_id=$1 AND id=$2", [a.schoolId, a.lessonId]);

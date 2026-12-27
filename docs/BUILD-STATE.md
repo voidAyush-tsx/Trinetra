@@ -1,5 +1,110 @@
 # TRINETRA build state
 
+**Step 10 · 2026-12-27.** Read [the contract](TRINETRA.md) and the next
+numbered prompt before continuing. No later step started.
+
+## Local school portal
+
+Use the existing local environment, Node 24.24.0, pnpm 12.16.1, PostgreSQL
+16 and Next.js 16.5.3. No new package dependency or migration. With the
+fixture database configured, start these in separate terminals.
+
+1. `pnpm demo` migrates, seeds missing schools and starts the loopback server.
+2. `APP_ENV=test CLOCK_MODE=fixture MODEL_MODE=fixture PAYMENTS_MODE=fixture pnpm worker`
+   runs the existing graph in the same test database.
+3. `pnpm demo:views` opens /demo in two separate Playwright contexts,
+   creates a fresh learner and signs the other window in as operator-A.
+   A desktop and matching Chromium are required. Alternatively use
+   **Start new learner run** at /demo and open /demo in a separate private
+   browser for staff. The manager picker still supports Step 09 reviews.
+
+Each fresh run has its own synthetic learner, purchase, payment and
+correlated job failure. It shares School A's policy, course, staff and queue.
+Prior cases and receipts remain in the database. The fixture clock stays
+fixed. Only the original locked-course scenario is offered for fresh runs.
+No fault endpoints or public presenter controls were added.
+
+## Step 10 files
+
+- package.json, scripts/demo-views.ts, src/app/demo/page.tsx and
+  src/server/{auth-request,fixtures,sessions}.ts handle local sign-in and
+  separate sessions. The staff context never passes cookies to the learner.
+- src/app/{layout,page,navigation,loading-link,error,live}.tsx and globals.css
+  provide portal navigation, colours, focus, reduced motion and live updates.
+  Pending links preserve protected-route 404 responses. Case pages use
+  /events?after=sequence and refresh server data only for higher sequences.
+  Hidden pages pause. Failures back off from 1.5 seconds to 30 seconds.
+  Terminal cases stop polling and revalidate on return.
+- src/app/learn/{course,page}.tsx, the protected lesson-body.tsx,
+  src/app/support/{page,request-form,[id]/page}.tsx, src/app/inbox/page.tsx
+  and src/server/{portal,case-api,inbox}.ts bind orders and requests to the
+  authenticated learner. Session storage retains only the retry key and a
+  payload digest. Identical retries resolve to the existing report or reply.
+  Success requires fresh checks and a delivered receipt.
+- src/app/ops/{page,approvals/page,cases/[id]/page}.tsx,
+  src/app/api/ops/queue/route.ts and src/server/{activity,staff,ops}.ts
+  use a school-wide event count for queue updates, scoped event sequences
+  for case detail and one receipt from payment, operation, enrolment,
+  permission proof and delivery records. The receipt labels the last lesson
+  proof separately from current enrolment. Review history has no actions.
+- tests/e2e/access.spec.ts and tests/integration/repair.test.ts cover
+  two-context delivery, retries, history, stale confirmation and access.
+
+## Step 10 checks
+
+The earlier temporary runtime was missing. Restored it from the local
+npm cache and started the existing stopped PostgreSQL container. The desktop
+browser installation used Playwright's Linux fallback build. Run the
+launcher check while the browser suite's temporary server is on port 3100.
+
+```bash
+npm install --offline --no-audit --no-fund --prefix /tmp/trinetra06 node-linux-x64@24.24.0
+export PATH=/tmp/trinetra06/node_modules/.bin:$PATH NEXT_TELEMETRY_DISABLED=1
+docker start trinetra-db-1
+pnpm exec playwright install chromium --no-shell
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+pnpm test:e2e --grep 'isolated learner'
+pnpm test:e2e --grep 'declined and stale'
+TRINETRA_AUTO_TEST=1 pnpm test:e2e
+pnpm test:e2e
+APP_ORIGIN=http://127.0.0.1:3100 pnpm demo:views --check
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= OPENAI_API_KEY= pnpm build
+git diff --check 00d98e2
+git diff --cached --check
+```
+
+**PASS** Lint, typecheck, 107 unit tests, 79 PostgreSQL tests, seven
+browser tests in each of the automatic and manager runs, the desktop
+launcher check, production build and whitespace checks. The final
+focused browser run passed with the screenshot caret left unchanged,
+without the earlier Playwright-induced hydration warning. Link-level
+loading preserved anonymous and wrong-role 404s.
+
+**Manual verification** Inspected private 390px and 1440px screenshots.
+The locked course showed the learner's ₹2,499 order and original dates.
+The narrow case stacked its receipt under the timeline. After reload
+the verified link led to Lesson 1 and the SQL query was readable without
+horizontal clipping. Captures live in owner-only temporary directories
+outside the repository.
+
+The browser test dropped a real HTTP 202 response and retried with the
+same key. One trigger persisted. A simulated poll failure recovered from
+the same sequence. The worker processed the report and reopening cleared
+the success state. A declined proposal and a synthetic refund conflict
+both appeared in history without actions. Neither case granted access.
+
+**BLOCKED** None for local acceptance.
+
+**NOT RUN** External providers, financial operations, customer contact,
+deployment and a full screen-reader audit. Agents and payments were
+fixtures. PostgreSQL, the workflow, permissions, inbox and browsers were
+local working services. No later fault API was used.
+
+## Archived Step 09 handoff
+
 **Step 09 complete · 2026-12-27.** Read [the contract](TRINETRA.md)
 before continuing. No later step started.
 

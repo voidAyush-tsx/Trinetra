@@ -98,7 +98,7 @@ test("isolated learner and operator follow one repair through a lost response", 
   console.log("Private screenshots",directory);
   async function capture(view:Page,name:string) {
     expect(await view.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
-    await view.screenshot({path:join(directory,name+".png"),fullPage:true});
+    await view.screenshot({path:join(directory,name+".png"),fullPage:true,caret:"initial"});
   }
   await page.setViewportSize({width:390,height:844});
   await page.emulateMedia({reducedMotion:"reduce"});
@@ -111,6 +111,12 @@ test("isolated learner and operator follow one repair through a lost response", 
   await page.getByRole("link",{name:"Report missing access"}).press("Enter");
   await expect(page.getByRole("combobox",{name:"Course"})).toHaveValue(a.courseId);
   const keys:string[]=[];
+  const polls:number[]=[];
+  await page.route(/\/api\/cases\/[^/]+\/events\?after=\d+$/,async route=>{
+    polls.push(Number(new URL(route.request().url()).searchParams.get("after")));
+    if (polls.length===1) return route.fulfill({status:503});
+    return route.continue();
+  });
   await page.route("**/api/cases",async route=>{
     keys.push(route.request().headers()["idempotency-key"]);
     if (keys.length===1) {
@@ -137,6 +143,9 @@ test("isolated learner and operator follow one repair through a lost response", 
   expect((await page.request.get("/api/ops/cases/"+id)).status()).toBe(403);
   expect((await staff.request.get("/api/inbox")).status()).toBe(403);
   expect((await query("SELECT 1 FROM case_triggers WHERE school_id=$1 AND case_id=$2",[a.schoolId,id])).rowCount).toBe(1);
+  await expect(page.getByText(/Updates paused/)).toBeVisible({timeout:8000});
+  await expect(page.getByText(/Updates paused/)).toHaveCount(0,{timeout:10000});
+  expect(polls.slice(0,2)).toEqual([1,1]);
   const detail=staff.locator('a[href="/ops/cases/'+id+'"]');
   await expect(detail).toBeVisible({timeout:14000});
   await capture(staff,"queue-1440");
@@ -152,6 +161,11 @@ test("isolated learner and operator follow one repair through a lost response", 
     await capture(staff,"receipt-1440");
     await staff.setViewportSize({width:390,height:844});
     await capture(staff,"receipt-390");
+    const terminalPolls=polls.length;
+    await staff.goto("/ops?filter=closed");
+    await expect(detail).toBeVisible();
+    await capture(staff,"queue-390");
+    expect(polls.length).toBe(terminalPolls);
     await page.reload();
     await expect(page.getByRole("heading",{name:"Your SQL Basics access is back"})).toBeVisible();
     await capture(page,"restored-390");

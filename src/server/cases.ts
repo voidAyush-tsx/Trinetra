@@ -12,12 +12,12 @@ import { lessonOne, probeLesson } from "./lesson";
 import { currentPolicy } from "./queries";
 import type { Session } from "./sessions";
 
-type Scope = { schoolId: string; caseId: string; expectedVersion: number };
+export type Scope = { schoolId: string; caseId: string; expectedVersion: number };
 type Row = CaseState & {
   learnerId: string; lineId: string | null; firstWaitAt: Date | null; paused: boolean; updatedAt: Date;
 };
 
-async function lock(client: PoolClient, scope: Scope) {
+export async function lock(client: PoolClient, scope: Scope) {
   const { rows: [row] } = await client.query<Row>(`
     SELECT upper(c.state) AS state,c.version,c.learner_id AS "learnerId",c.updated_at AS "updatedAt",
            c.trusted_order_line_id AS "lineId",c.first_wait_at AS "firstWaitAt",
@@ -32,11 +32,11 @@ async function lock(client: PoolClient, scope: Scope) {
 
 // Private to the controller. A decision and its evidence, version, event and
 // delayed recheck commit together. Never accept a serialized decision from a caller.
-async function save(client: PoolClient, scope: Scope, current: CaseState, change: Change, at: Date,
+export async function save(client: PoolClient, scope: Scope, current: CaseState, change: Change, at: Date,
   lineId: string | null = null) {
   const next = transition(current, current.version, change);
   const decision = change.type === "DECIDED" ? change.decision : null;
-  const team = next.state === "HANDOFF" ? decision?.team ?? "support" : null;
+  const team = next.state === "HANDOFF" ? (change.type === "HANDOFF" ? change.team : decision?.team) ?? "support" : null;
   const keys = [scope.schoolId, scope.caseId];
   const updated = await client.query(`UPDATE cases SET state=$4,version=version+1,updated_at=$5::timestamptz,
     closed_at=CASE WHEN $4='closed' THEN $5::timestamptz ELSE NULL END, reason=$6,unknown_retry_used=$7,
@@ -46,7 +46,7 @@ async function save(client: PoolClient, scope: Scope, current: CaseState, change
     matched_at=CASE WHEN $8::uuid IS NULL THEN matched_at ELSE coalesce(matched_at,$5::timestamptz) END,
     handoff_team=$9 WHERE school_id=$1 AND id=$2 AND version=$3
     AND ($8::uuid IS NULL OR trusted_order_line_id IS NULL OR trusted_order_line_id=$8)`,
-  [...keys, current.version, next.state.toLowerCase(), at, decision?.reason ?? change.type, next.retryUsed, lineId, team]);
+  [...keys, current.version, next.state.toLowerCase(), at, decision?.reason ?? (change.type === "HANDOFF" && change.reason || change.type), next.retryUsed, lineId, team]);
   if (updated.rowCount !== 1) throw Error("Case version conflict");
   await client.query(`INSERT INTO case_events(school_id,case_id,case_version,kind,occurred_at,details)
     VALUES ($1,$2,$3,$4,$5,$6)`, [...keys, next.version, change.type.toLowerCase(), at,
@@ -66,7 +66,7 @@ async function approvalFor(client: PoolClient, scope: Scope, at: Date) {
   const { rows } = await client.query<{
     version: number; revision: string; expires: Date; valid: boolean;
   }>(`SELECT p.policy_version AS version,p.evidence_revision AS revision,a.deadline_at AS expires,
-      (p.action='grant' AND p.case_version=$3 AND a.status='approved' AND m.role='manager'
+      (p.action='grant' AND p.case_version=$3 AND a.status='approved' AND a.consumed_at IS NULL AND m.role='manager'
        AND a.decided_at >= p.created_at AND a.decided_at <= $4 AND a.decided_at < a.deadline_at) AS valid
     FROM proposals p LEFT JOIN approvals a ON a.school_id=p.school_id AND a.proposal_id=p.id
     LEFT JOIN accounts m ON m.school_id=a.school_id AND m.id=a.decided_by
@@ -154,7 +154,7 @@ type Action = z.infer<typeof actions>;
 
 // Later services supply the records. This reader cannot create an operation,
 // a successful probe, a delivery receipt or a conclusive absence finding.
-async function lifecycleChange(client: PoolClient, scope: Scope, row: Row, action: Action, at: Date): Promise<Change> {
+export async function lifecycleChange(client: PoolClient, scope: Scope, row: Row, action: Action, at: Date): Promise<Change> {
   if (action === "RETRY") {
     const { rows } = await client.query(`SELECT e.id FROM evidence e
       JOIN operations o ON o.school_id=e.school_id AND o.case_id=e.case_id AND o.id::text=e.value->>'operationId'
@@ -195,6 +195,10 @@ export function advanceCase(scope: Scope, action: Action) {
   return transaction(async client => {
     const row = await lock(client, scope);
     const at = getClock().now();
+    // Real repairs close only inside the fresh delivery transaction.
+    if (action === "CLOSED" && (await client.query(
+      "SELECT 1 FROM operations WHERE school_id=$1 AND case_id=$2 AND enrolment_id IS NOT NULL",
+      [scope.schoolId, scope.caseId])).rowCount) throw Error("Delivery transaction required");
     const change = await lifecycleChange(client, scope, row, actions.parse(action), at);
     return save(client, scope, row, change, at);
   });

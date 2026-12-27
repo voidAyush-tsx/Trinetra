@@ -7,7 +7,7 @@ export const transitions = {
   NEEDS_IDENTITY: ["IDENTIFIED", "HANDOFF"],
   WAITING_PAYMENT: ["INVESTIGATING", "HANDOFF"],
   AWAITING_APPROVAL: ["INVESTIGATING", "HANDOFF"],
-  READY: ["EXECUTING", "HANDOFF"],
+  READY: ["EXECUTING", "HANDOFF", "INVESTIGATING"],
   EXECUTING: ["OUTCOME_UNKNOWN", "VERIFYING", "HANDOFF"],
   OUTCOME_UNKNOWN: ["VERIFYING", "HANDOFF", "INVESTIGATING"],
   VERIFYING: ["NOTICE_PENDING", "HANDOFF"],
@@ -21,7 +21,8 @@ export type State = keyof typeof transitions;
 export type CaseState = { state: State; version: number; retryUsed: boolean };
 export type Verification = { operationId: string; evidenceId: string; lessonAllowed: boolean };
 export type Change =
-  | { type: "IDENTIFIED" | "INVESTIGATING" | "EXECUTING" | "OUTCOME_UNKNOWN" | "VERIFYING" | "REOPENED" | "HANDOFF" }
+  | { type: "IDENTIFIED" | "INVESTIGATING" | "EXECUTING" | "OUTCOME_UNKNOWN" | "VERIFYING" | "REOPENED" }
+  | { type: "HANDOFF"; reason?: string; team?: "billing" | "support" }
   | { type: "DECIDED"; decision: Decision }
   | { type: "RETRY"; absenceConfirmed: boolean; safeToRetry: boolean; evidenceId: string }
   | { type: "NOTICE_PENDING"; verification: Verification }

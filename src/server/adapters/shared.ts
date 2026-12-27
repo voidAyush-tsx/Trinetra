@@ -1,4 +1,5 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
@@ -17,7 +18,20 @@ export function safeRef(kind: string, ref: string) {
 
 export const now = () => getClock().now().toISOString();
 
+// Reuse the fixture readers under the command's locks. Serialize the parallel
+// adapter callbacks on this single connection, never the outer provider read.
+const fixtureReads = new AsyncLocalStorage<{ client: PoolClient; tail: Promise<void> }>();
+export function withFixtureReads<T>(client: PoolClient, read: () => Promise<T>) {
+  return fixtureReads.run({ client, tail: Promise.resolve() }, read);
+}
+
 export function checked<T>(work: (client: PoolClient) => Promise<T>) {
+  const scope = fixtureReads.getStore();
+  if (scope) {
+    const result = scope.tail.then(() => work(scope.client));
+    scope.tail = result.then(() => {}, () => {});
+    return result;
+  }
   return transaction(async client => {
     await client.query("SET LOCAL statement_timeout = '750ms'");
     return work(client);

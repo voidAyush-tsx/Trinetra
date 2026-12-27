@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { getConfig } from "@/server/config";
-import { inbox, success } from "@/server/inbox";
+import { handoffReferences, inbox, progress, success } from "@/server/inbox";
 import { redirect, notFound } from "next/navigation";
 import { viewer } from "@/server/auth-request";
 import { lessonOne, probeLesson } from "@/server/lesson";
@@ -14,7 +14,7 @@ export default async function Learn() {
   if (account.role !== "learner") notFound();
   const result = await probeLesson(account, lessonOne);
   if (!result.resourceId) notFound();
-  const messages = await inbox(account);
+  const [messages,handoffs] = await Promise.all([inbox(account),handoffReferences(account)]);
   async function reply(receipt: string) {
     "use server";
     const subject = await viewer();
@@ -27,6 +27,9 @@ export default async function Learn() {
     <>
       <h1 className="mb-6 text-3xl font-bold tracking-tight">My courses</h1>
       <Course allowed={result.reason === "ALLOWED"} />
+      {handoffs.map(ref => (
+        <p className="surface mt-6" key={ref}>{progress} Reference <strong>{ref}</strong></p>
+      ))}
       {messages.map(message => (
         <section className="surface mt-6" key={message.receipt}>
           <h2 className="text-xl font-bold">Support inbox</h2>

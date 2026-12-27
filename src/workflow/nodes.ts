@@ -42,11 +42,6 @@ export function nodes(l:Lease, afterCommit?:()=>void) {
     });
     return refresh();
   }
-  async function recheck() {
-    const s = await refresh();
-
-    return s;
-  }
   async function intake() {
     const {rows:[row]} = await query(`SELECT course_hint, (SELECT count(*)::int FROM case_events e
       WHERE e.school_id=c.school_id AND e.case_id=c.id AND e.kind='investigating') AS passes
@@ -94,6 +89,6 @@ export function nodes(l:Lease, afterCommit?:()=>void) {
     reconcile:refresh, intake, identify:()=>({identified:steps.identified()}),
     plan:async()=>({tools:await steps.plan()}), readTools:async()=>({evidenceRevision:await steps.collect()}),
     diagnose:async()=>{ prepared=await steps.diagnose(); return {diagnosis:prepared.agents.investigation?.output?.diagnosis ?? null}; },
-    policy,propose,review,recheck,execute,verify:processPhase,notify:processPhase,finish:refresh,handoff,
+    policy,propose,review,recheck:refresh,execute,verify:processPhase,notify:processPhase,finish:refresh,handoff,
   };
 }

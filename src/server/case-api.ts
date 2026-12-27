@@ -6,7 +6,7 @@ import { fingerprint } from "./adapters/shared";
 import { getConfig } from "./config";
 import { getClock } from "./clock";
 import { query,transaction } from "./db";
-import { inbox } from "./inbox";
+import { inbox, progress } from "./inbox";
 import { lessonOne } from "./lesson";
 import { lock,save } from "./cases";
 import type { Session } from "./sessions";
@@ -14,16 +14,16 @@ import type { Session } from "./sessions";
 const message = z.string().trim().min(1).max(2000);
 const complaint = z.strictObject({message,courseHint:z.uuid().optional()});
 const reply = z.strictObject({message});
-const json = (data: unknown,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
-const error = (status:number) => json({error:"Request unavailable"},status);
+export const json = (data: unknown,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
+export const error = (status:number) => json({error:"Request unavailable"},status);
 const accepted = (caseId:string) => json({caseId,statusUrl:`/api/cases/${caseId}`},202);
 
-export async function api(request:Request, action:(session:Session)=>Promise<Response>) {
+export async function api(request:Request, action:(session:Session)=>Promise<Response>, mutationRole:"learner"|"manager"="learner") {
   const mutation = request.method === "POST";
   if (mutation && request.headers.get("origin") !== getConfig().APP_ORIGIN) return error(403);
   const account = await viewer();
   if (!account) return error(401);
-  if (mutation && account.role !== "learner") return error(403);
+  if (mutation && account.role !== mutationRole) return error(403);
   if (mutation && request.headers.get("content-type")?.split(";")[0] !== "application/json") return error(422);
   const limit = await query(`INSERT INTO api_limits AS a VALUES ($1,$2,$3,date_trunc('minute',clock_timestamp()),1)
     ON CONFLICT (school_id,account_id,mutation) DO UPDATE SET window_start=excluded.window_start,
@@ -91,7 +91,7 @@ export async function inspect(s:Session,id:string,request?:Request) {
   if (!row) return error(404);
   const staff = s.role!=="learner";
   if (!request) return json({caseId:id,ref:row.ref,state:row.state.toUpperCase(),version:row.version,
-    updatedAt:row.updated_at,sequence:row.event_count,...(staff?{reason:row.reason}:{})});
+    updatedAt:row.updated_at,sequence:row.event_count,...(staff?{reason:row.reason}:row.state==="handoff"?{message:progress}:{})});
   const params = new URL(request.url).searchParams;
   const after = params.get("after") ?? "0";
   if (!/^\d{1,9}$/.test(after) || params.getAll("after").length>1) return error(422);

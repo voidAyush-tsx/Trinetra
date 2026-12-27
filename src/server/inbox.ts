@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { lock, save, type Scope } from "./cases";
 import { getClock } from "./clock";
-import { transaction } from "./db";
+import { query, transaction } from "./db";
 import { lessonPath } from "./lesson";
 import type { Session } from "./sessions";
 
@@ -52,4 +52,15 @@ export async function inbox(session: Session, reply?: string) {
       body: m.state === "closed" ? m.body as string : progress,
       link: m.state === "closed" ? lessonPath : null }));
   });
+}
+
+// Status only. A handoff must not create an inbox delivery or repair receipt.
+export async function handoffReferences(session: Session) {
+  if (session.role !== "learner") return [];
+  const result = await query<{ref:string}>(`SELECT c.ref FROM cases c JOIN sessions s
+    ON s.school_id=c.school_id AND s.account_id=c.learner_id
+    WHERE c.school_id=$1 AND c.learner_id=$2 AND s.id=$3 AND s.revoked_at IS NULL
+      AND s.expires_at>clock_timestamp() AND c.state='handoff' ORDER BY c.updated_at DESC`,
+  [session.schoolId,session.accountId,session.sessionId]);
+  return result.rows.map(row=>row.ref);
 }

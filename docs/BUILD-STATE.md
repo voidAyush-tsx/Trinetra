@@ -1,5 +1,91 @@
 # TRINETRA build state
 
+**Step 09 complete · 2026-12-27.** Read [the contract](TRINETRA.md)
+before continuing. No later step started.
+
+## Manager review
+
+- db/migrations/007_manager_review.sql freezes the learner, course, line,
+  original term, reason, policy rules and five-minute deadline alongside the
+  existing evidence revision and case version. The earlier of application
+  time and PostgreSQL wall time wins, including with a frozen fixture clock.
+  Prior proposals without a frozen scope cannot authorise a grant.
+- src/workflow/{graph,nodes,tasks}.ts reuse the proposal for a paused
+  version and wake expired reviews. src/server/{cases,repair,reviews}.ts
+  recheck the authoritative ledger, ownership, policy and fixture facts.
+  A manager decision, keyed response, event and task wake-up commit
+  together. The winning approval is consumed inside the grant transaction.
+  Changed low-risk facts require a new decision. A refund invalidates
+  authority and assigns billing. Declines assign support.
+- src/app/api/ops/ route handlers implement GET /api/ops/approvals,
+  GET /api/ops/cases/[id] and POST /api/ops/approvals/[id]/decision.
+  The decision ID is the approval ID. Send a same-origin manager session,
+  JSON, an Idempotency-Key and exactly action (APPROVE or DECLINE),
+  expectedVersion (case version) and reason (1–500 trimmed characters).
+  The session cookie is SameSite Strict. The server requires the configured
+  Origin and a custom header. A conflicting key or stale proposal returns
+  409. A replay with the same key and body returns the original result.
+- src/server/{case-api,ops,staff,inbox}.ts, src/app/learn/page.tsx and
+  src/app/ops/{page.tsx,decision.tsx,approvals/page.tsx,cases/[id]/page.tsx}
+  separate learner references, staff handoffs and manager controls. A
+  countdown is informational. After a decision the page reloads server
+  state. Use Refresh case to check later worker progress.
+- tests/integration/{reviews,persistence}.test.ts and tests/e2e/access.spec.ts
+  use disposable PostgreSQL schemas. The ordinary seed remains unrestricted.
+  The default browser test restricts its own copy of SQL Basics. The
+  TRINETRA_AUTO_TEST switch only selects the original browser scenario.
+
+## Reproduce Step 09
+
+Node 24.24.0, pnpm 12.16.1, Next.js 16.5.3 and local PostgreSQL 16.
+No new dependencies. For the existing fixture demo use `pnpm demo` in one
+terminal and `APP_ENV=test CLOCK_MODE=fixture PAYMENTS_MODE=fixture MODEL_MODE=fixture pnpm worker`
+in another. Sign in at /demo as manager-A and open /ops/approvals.
+Use the browser test below for a reproducible restricted case without
+changing any saved demo evidence.
+
+```bash
+export PATH=/tmp/trinetra06/node_modules/.bin:$PATH NEXT_TELEMETRY_DISABLED=1
+pnpm db:migrate
+APP_ENV=test pnpm db:migrate
+pnpm db:migrate
+pnpm exec vitest run tests/integration/{workflow,repair,cases,persistence}.test.ts
+pnpm exec vitest run tests/integration/reviews.test.ts --reporter=verbose
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:integration
+TRINETRA_AUTO_TEST=1 pnpm test:e2e
+pnpm test:e2e
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= OPENAI_API_KEY= pnpm build
+git diff --check ab3e408
+git diff --cached --check
+```
+
+**PASS** Migration 007 applied once per local database, then zero on
+repeat. Lint, typecheck, 107 unit tests, 77 PostgreSQL tests, five browser
+tests in each mode, production build and whitespace checks passed. The
+ten focused review tests are part of the 77. They include concurrent
+managers, key replay, role and tenant denial, declines, both clocks, policy
+changes, refunds before and after acceptance, changes at the final write,
+and a masked billing handoff with a separate learner projection.
+
+**Manual verification** Inspected the browser run’s HTTP trace. The
+worker stopped with the proposal pending. The manager page showed approved
+after the click. The restarted worker produced review_decision →
+investigating → decided → executing → verifying. After a forced process
+exit following commit, recovery reached notice_pending and closed. The
+browser assertions confirmed one original-term enrolment, the same
+operation ID, a delivered receipt and the protected lesson marker.
+
+**BLOCKED** None for local acceptance.
+
+**NOT RUN** Live providers, customer contact, financial operations and
+deployment. Both flows used simulated agents and synthetic payment records.
+The worker, database, browser and graph checkpoints were real local services.
+
+## Archived Step 08 handoff
+
 **Step 08 complete · 2026-12-27.** Read [the contract](TRINETRA.md)
 before continuing. No later step started.
 

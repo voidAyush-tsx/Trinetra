@@ -4,8 +4,8 @@ import type { Session } from "./sessions";
 
 export async function staffRecords(session: Session) {
   if (session.role !== "operator" && session.role !== "manager") return null;
-  const cases = await query<{ ref: string; state: string; updated_at: Date; agent_mode: string | null }>(
-    `SELECT c.ref,c.state,c.updated_at,(
+  const cases = await query<{ id: string; ref: string; state: string; updated_at: Date; agent_mode: string | null }>(
+    `SELECT c.id,c.ref,c.state,c.updated_at,(
        SELECT CASE WHEN e.details->'agents'->'audit' @> '[{"mode":"fallback_simulation"}]' THEN 'Fallback simulation'
          WHEN e.details->'agents'->'audit' @> '[{"mode":"openai"}]' THEN 'OpenAI'
          ELSE 'Fixture simulation' END

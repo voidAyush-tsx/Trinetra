@@ -4,6 +4,10 @@ import { learner,login } from "./learner-fixture";
 import { fixtureClock } from "../../src/server/clock";
 import { query } from "../../src/server/db";
 import { schoolFixture } from "../../src/server/fixtures";
+import { handoffReferences } from "../../src/server/inbox";
+import { staffCase } from "../../src/server/ops";
+import { decideCase } from "../../src/server/cases";
+import { fixtureControls,repair } from "../../src/server/repair";
 import { decideReview } from "../../src/server/reviews";
 import { runOne } from "../../src/workflow/tasks";
 
@@ -16,7 +20,7 @@ async function pause() {
   await query("UPDATE courses SET requires_review=true WHERE school_id=$1 AND id=$2",[a.schoolId,a.courseId]);
   await query("INSERT INTO tasks(school_id,case_id,kind,run_at) VALUES ($1,$2,'workflow',$3)",[...keys,a.reportedAt]);
   await runOne();
-  const {rows:[p]}=await query(`SELECT a.id,p.* ,a.id AS approval FROM proposals p JOIN approvals a
+  const {rows:[p]}=await query(`SELECT p.* ,a.id AS approval FROM proposals p JOIN approvals a
     ON p.school_id=a.school_id AND p.id=a.proposal_id WHERE p.school_id=$1 AND p.case_id=$2`,keys);
   expect(p).toMatchObject({term_start:a.purchasedAt,term_end:a.termEnd,learner_id:a.primary.learnerId,
     order_line_id:a.primary.lineId,course_id:a.courseId,reason:"RESTRICTED_COURSE",policy_version:3});
@@ -70,6 +74,14 @@ it.each(["before","after"])("invalidates refunds %s acceptance",async when=>{
   await runOne();
   expect(await status(id)).toMatchObject({state:"handoff",handoff_team:"billing",reason:"REFUND",
     status:"stale",grants:0,consumed_at:null});
+  expect(await handoffReferences(learner)).toEqual(["case-041"]);
+  expect(await handoffReferences(await login(1))).toEqual([]);
+  const summary=await staffCase(await login(2),a.caseId);
+  expect(summary).toMatchObject({ref:"case-••41",orderRef:"order-••88",policy:3,operations:[],
+    lastSafeMessage:"Your access request is still open.",evidenceTimes:expect.arrayContaining([a.reportedAt]),
+    handoff:{queue:"billing",failedChecks:["REFUND"],nextAction:expect.stringContaining("refund")}});
+  expect(JSON.stringify(summary)).not.toMatch(/pay-88|I paid|agents|prompt|learner-17/);
+  expect(await staffCase(manager,schoolFixture("B").caseId)).toBeNull();
 },20000);
 
 it.each(["policy","deadline","wall","changed after approval"])("requires a separate decision on %s",async mode=>{
@@ -84,4 +96,17 @@ it.each(["policy","deadline","wall","changed after approval"])("requires a separ
   expect((await query("SELECT 1 FROM proposals WHERE school_id=$1 AND case_id=$2",keys)).rowCount).toBe(2);
   expect((await decideReview(manager,id,"retry",approve)).code).toBe(409);
   expect(await runOne()).toBe(false);
+},20000);
+
+it.each(["refund","restriction"])("rechecks a %s change inside the READY command",async mode=>{
+  const {manager,id}=await pause();
+  expect((await decideReview(manager,id,"approve",approve)).code).toBe(200);
+  const ready=await decideCase({schoolId:a.schoolId,caseId:a.caseId,expectedVersion:4},learner,{},fixtureControls);
+  expect(ready.state).toBe("READY");
+  const proposal=(await query("SELECT proposal_id FROM approvals WHERE school_id=$1 AND id=$2",[a.schoolId,id])).rows[0];
+  if (mode==="refund") await refund();
+  else await query("UPDATE courses SET requires_review=false WHERE school_id=$1 AND id=$2",[a.schoolId,a.courseId]);
+  await repair({caseId:a.caseId,expectedVersion:ready.version,proposalRef:proposal.proposal_id});
+  expect(await status(id)).toMatchObject({status:"stale",consumed_at:null,grants:0,
+    state:mode==="refund"?"handoff":"awaiting_approval",reason:mode==="refund"?"REFUND":"INVALID_APPROVAL"});
 },20000);

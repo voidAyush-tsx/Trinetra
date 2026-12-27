@@ -77,7 +77,8 @@ export async function decideReview(s:Session, id:string, key:string|null, body:u
       if (decision.kind==="HOLD" || decision.kind==="BLOCK" || sources.op || sources.existing) {
         handoff = {reason:decision.reason,team:decision.team ?? "support"};
         outcome = handoff.team==="billing" ? "Billing review required" : "Support review required";
-      } else if (bound.rowCount && now>=+a.created_at && decision.reason==="APPROVED") {
+      } else if (bound.rowCount && now>=+a.created_at && (decision.reason==="APPROVED" ||
+          (action==="DECLINE" && decision.kind==="REVIEW" && decision.reason!=="INVALID_APPROVAL"))) {
         status = action==="APPROVE" ? "approved" : "declined";
         outcome = status;
         if (status==="declined") handoff = {reason:"REVIEW_DECLINED",team:"support"};

@@ -38,6 +38,9 @@ export async function save(client: PoolClient, scope: Scope, current: CaseState,
   lineId: string | null = null, agents?: Awaited<ReturnType<typeof investigateTicket>>["agents"]) {
   const next = transition(current, current.version, change);
   const decision = change.type === "DECIDED" ? change.decision : null;
+  if (next.state === "HANDOFF" && (current.state==="READY" || current.state==="AWAITING_APPROVAL")) {
+    await invalidateReview(client,scope,current.state==="READY"?current.version-2:current.version);
+  }
   const team = next.state === "HANDOFF" ? (change.type === "HANDOFF" ? change.team : decision?.team) ?? "support" : null;
   const keys = [scope.schoolId, scope.caseId];
   const updated = await client.query(`UPDATE cases SET state=$4,version=version+1,updated_at=$5::timestamptz,
@@ -152,6 +155,15 @@ export async function decideCase(scope: Scope, session: Session | null,
       restricted, previousGrant, probe, firstWaitAt: row.firstWaitAt?.getTime() ?? null,
       identity: mismatch ? "mismatch" : active ? "verified" : "missing", evidence,
     });
+    // A changed restriction between READY and the final write must not
+    // downgrade an invalidated review to an unattended repair on replay.
+    if (decision.reason === "JOB_FAILED" && (await client.query(`SELECT 1 FROM proposals p
+      JOIN approvals a ON a.school_id=p.school_id AND a.proposal_id=p.id
+      WHERE p.school_id=$1 AND p.case_id=$2 AND a.status IN ('stale','declined') LIMIT 1`,keys)).rowCount) {
+      decision.kind = "REVIEW";
+      decision.reason = "INVALID_APPROVAL";
+      decision.ruleIds.push("INVALID_APPROVAL");
+    }
     // Advisory outputs can only restrict a deterministic grant. Preserve
     // financial holds, identity blocks and fresh, scoped human approvals.
     if (agents.review && decision.reason !== "APPROVED" &&

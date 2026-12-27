@@ -89,7 +89,7 @@ test("sessions rotate, staff read only their permitted records and cannot open c
 });
 
 test("bound probe and real lesson agree across identities, visibility changes and sign-out", async ({ page, browser }) => {
-  test.setTimeout(60000);
+  test.setTimeout(95000);
   const anonymous = await page.goto(lessonPath);
   expect(anonymous?.status()).toBe(404);
   expect((await anonymous!.text()).includes(marker)).toBe(false);
@@ -135,6 +135,51 @@ test("bound probe and real lesson agree across identities, visibility changes an
     expect((await other.request.get(statusUrl+"/events")).status()).toBe(404);
     const child = (file:string) => spawn(process.execPath,["--conditions=react-server","--import","tsx",file],
       {stdio:"inherit",env:{...process.env,NODE_OPTIONS:""}});
+    if (process.env.TRINETRA_AUTO_TEST!=="1") {
+      await query("UPDATE courses SET requires_review=true WHERE school_id=$1 AND id=$2",[a.schoolId,a.courseId]);
+      const paused=child("src/worker/main.ts");
+      try {
+        await expect.poll(async()=> (await query(`SELECT count(*)::int n FROM tasks t JOIN proposals p
+          ON p.school_id=t.school_id AND p.case_id=t.case_id WHERE t.school_id=$1 AND t.case_id=$2
+          AND t.kind='workflow' AND t.lease_owner IS NULL AND t.run_at=p.expires_at`,[a.schoolId,caseId])).rows[0].n,
+          {timeout:18000}).toBe(1);
+      } finally {
+        paused.kill("SIGTERM");
+        await once(paused,"exit");
+      }
+      expect((await (await page.request.get(statusUrl)).json()).state).toBe("AWAITING_APPROVAL");
+      await verify(page,"NO_ENROLMENT");
+      const reviewer=await browser.newPage({baseURL:origin});
+      try {
+        await login(reviewer,"operator-A");
+        const detail="/api/ops/cases/"+caseId;
+        expect((await reviewer.request.get(detail)).status()).toBe(200);
+        expect((await reviewer.request.get("/api/ops/approvals")).status()).toBe(403);
+        expect((await page.request.get(detail)).status()).toBe(403);
+        const id=(await query(`SELECT a.id FROM approvals a JOIN proposals p ON p.school_id=a.school_id
+          AND p.id=a.proposal_id WHERE p.school_id=$1 AND p.case_id=$2`,[a.schoolId,caseId])).rows[0].id;
+        const url="/api/ops/approvals/"+id+"/decision";
+        const choice={action:"APPROVE",reason:"Original purchase verified",expectedVersion:4};
+        for (const user of [reviewer,page]) expect((await user.request.post(url,{headers,data:choice})).status()).toBe(403);
+        await login(reviewer,"manager-A");
+        expect((await reviewer.request.get("/api/ops/cases/"+b.caseId)).status()).toBe(404);
+        expect((await reviewer.request.post(url,{headers:{...headers,Origin:"https://example.org"},data:choice})).status()).toBe(403);
+        expect((await reviewer.request.post(url,{headers:{Origin:origin},data:choice})).status()).toBe(422);
+        expect((await (await reviewer.request.get("/api/ops/approvals")).json()).approvals[0].id).toBe(id);
+        await reviewer.getByRole("link",{name:/Review queue/}).click();
+        await reviewer.getByRole("link",{name:"Grant SQL Basics to learner 17 through 30 June 2027"}).click();
+        await expect(reviewer.getByText(/Expires in/)).toBeVisible();
+        await reviewer.getByLabel("Decision reason").fill(choice.reason);
+        const response=reviewer.waitForResponse(r=>r.url().endsWith(url));
+        await reviewer.getByRole("button",{name:"Approve once"}).click();
+        expect((await response).status()).toBe(200);
+        await expect(reviewer.getByText(/Approved once\./)).toBeVisible();
+        await expect(reviewer.getByRole("button",{name:"Approve once"})).toHaveCount(0);
+        console.log("Manager approval", (await (await reviewer.request.get(detail)).json()).review.status);
+      } finally {
+        await reviewer.close();
+      }
+    }
     const crashed=child("tests/e2e/crash-worker.ts");
     expect(await once(crashed,"exit")).toEqual([null,"SIGKILL"]);
     const operations=async()=> (await query("SELECT id FROM operations WHERE school_id=$1 AND case_id=$2",[a.schoolId,caseId])).rows;

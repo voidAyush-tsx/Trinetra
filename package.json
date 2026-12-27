@@ -23,6 +23,9 @@
     "demo:local": "pnpm db:migrate && pnpm db:seed && pnpm dev"
   },
   "dependencies": {
+    "@langchain/core": "1.5.7",
+    "@langchain/langgraph": "1.8.2",
+    "@langchain/langgraph-checkpoint-postgres": "1.2.0",
     "@next/env": "16.5.3",
     "next": "16.5.3",
     "openai": "7.82.1",

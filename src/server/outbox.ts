@@ -12,13 +12,13 @@ import { currentLesson, verifyWithAgent } from "./verify";
 
 // Only committed repair tasks are consumed. Concurrent workers may both
 // probe, but must acquire the case lock and reclaim the same due task.
-export async function processRepairTask(beforeDelivery?: () => void) {
+export async function processRepairTask(beforeDelivery?: () => void, boundCase?: string) {
   const { schoolId } = lessonOne;
   const { rows: [task] } = await query(`SELECT t.id,t.case_id,t.kind,t.attempts,c.version FROM tasks t
     JOIN cases c ON c.school_id=t.school_id AND c.id=t.case_id
-    WHERE t.school_id=$1 AND t.completed_at IS NULL AND t.run_at<=$2 AND
+    WHERE t.school_id=$1 AND ($3::uuid IS NULL OR t.case_id=$3) AND t.completed_at IS NULL AND t.run_at<=$2 AND
     ((t.kind='verify_access' AND c.state='verifying') OR (t.kind='deliver_notice' AND c.state='notice_pending'))
-    ORDER BY t.run_at,t.id LIMIT 1`, [schoolId,getClock().now()]);
+    ORDER BY t.run_at,t.id LIMIT 1`, [schoolId,getClock().now(),boundCase]);
   if (!task) return false;
   const caseId = task.case_id;
   const scope = { schoolId,caseId,expectedVersion: task.version };

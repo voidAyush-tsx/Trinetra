@@ -1,6 +1,5 @@
-import { decideCase } from "../../src/server/cases";
-import { fixtureControls, repair } from "../../src/server/repair";
-import { processRepairTask } from "../../src/server/outbox";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { test, expect, type Page } from "@playwright/test";
 import { closePool, query } from "../../src/server/db";
 import { schoolFixture } from "../../src/server/fixtures";
@@ -116,12 +115,51 @@ test("bound probe and real lesson agree across identities, visibility changes an
     await login(other, "learner-18");
     await verify(other, "NO_ENROLMENT");
     // All mutations below target the disposable browser schema only.
-    const ready = await decideCase({ schoolId:a.schoolId, caseId:a.caseId, expectedVersion:1 },bound,{},fixtureControls);
-    expect(ready.state).toBe("READY");
-    expect((await repair({ caseId:a.caseId,expectedVersion:ready.version })).kind).toBe("committed");
-    await verify(page, "ALLOWED");
-    await processRepairTask();
-    await processRepairTask();
+    const data = {message:"I paid ₹2,499 for SQL Basics yesterday, but Lesson 1 is locked.",courseHint:a.courseId};
+    const headers = {Origin:origin,"Idempotency-Key":"first-report"};
+    const post = (body:object,key=headers["Idempotency-Key"]) => page.request.post("/api/cases",
+      {data:body,headers:{...headers,"Idempotency-Key":key}});
+    expect((await page.request.post("/api/cases",{data,headers:{...headers,Origin:"https://example.org"}})).status()).toBe(403);
+    expect((await post({...data,thread_id:"untrusted"})).status()).toBe(422);
+    expect((await post({message:" "})).status()).toBe(422);
+    expect((await post({message:"x".repeat(2001)})).status()).toBe(422);
+    expect((await post(data,"")).status()).toBe(422);
+    const accepted=await post(data);
+    expect(accepted.status()).toBe(202);
+    const {caseId,statusUrl}=await accepted.json();
+    expect(statusUrl).toBe("/api/cases/"+caseId);
+    expect(await (await post(data)).json()).toEqual({caseId,statusUrl});
+    expect((await post({...data,message:"changed"})).status()).toBe(409);
+    expect((await (await post(data,"second-report")).json()).caseId).toBe(caseId);
+    expect((await other.request.get(statusUrl)).status()).toBe(404);
+    expect((await other.request.get(statusUrl+"/events")).status()).toBe(404);
+    const child = (file:string) => spawn(process.execPath,["--conditions=react-server","--import","tsx",file],
+      {stdio:"inherit",env:{...process.env,NODE_OPTIONS:""}});
+    const crashed=child("tests/e2e/crash-worker.ts");
+    expect(await once(crashed,"exit")).toEqual([null,"SIGKILL"]);
+    const operations=async()=> (await query("SELECT id FROM operations WHERE school_id=$1 AND case_id=$2",[a.schoolId,caseId])).rows;
+    const committed=await operations();
+    expect(committed).toHaveLength(1);
+    expect((await (await page.request.get(statusUrl)).json()).state).toBe("VERIFYING");
+    await verify(page,"ALLOWED");
+    const worker=child("src/worker/main.ts");
+    try {
+      await expect.poll(async()=> (await (await page.request.get(statusUrl)).json()).state,
+        {timeout:24000,intervals:[500,1000]}).toBe("CLOSED");
+    } finally {
+      if (worker.exitCode===null && !worker.signalCode) { worker.kill("SIGTERM"); await once(worker,"exit"); }
+    }
+    expect(await operations()).toEqual(committed);
+    expect((await query("SELECT 1 FROM enrolments WHERE school_id=$1 AND order_line_id=$2",[a.schoolId,a.primary.lineId])).rowCount).toBe(1);
+    const messages=(await (await page.request.get("/api/inbox")).json()).messages;
+    expect(messages).toHaveLength(1);
+    expect(messages[0].link).toBe(lessonPath);
+    expect((await (await other.request.get("/api/inbox")).json()).messages).toHaveLength(0);
+    const events=(await (await page.request.get(statusUrl+"/events?after=1")).json()).events;
+    expect(events[0].sequence).toBe(2);
+    expect(events.at(-1).state).toBe("CLOSED");
+    expect(JSON.stringify(events)).not.toMatch(/pay-88|provider|thread|learner-17|I paid/);
+    console.log("HTTP recovery",events.map((e:{kind:string})=>e.kind).join(" → "),"| one original grant and receipt");
     await page.goto("/learn");
     const inbox = page.locator("section").filter({ hasText: "Support inbox" });
     await expect(inbox).toContainText("Your SQL Basics access is back.");
@@ -130,6 +168,8 @@ test("bound probe and real lesson agree across identities, visibility changes an
     await page.goto("/learn");
     await inbox.getByRole("button").click();
     await expect(inbox).toContainText("Your access request is still open.");
+    expect((await page.request.post(statusUrl+"/replies",{headers,data:{message:"Still locked"}})).status()).toBe(202);
+    expect((await (await page.request.get(statusUrl)).json()).state).toBe("REOPENED");
     await query("UPDATE lessons SET published=false WHERE school_id=$1 AND id=$2", [a.schoolId, a.lessonId]);
     await verify(page, "DENIED");
     await query("UPDATE lessons SET published=true WHERE school_id=$1 AND id=$2", [a.schoolId, a.lessonId]);
@@ -142,6 +182,7 @@ test("bound probe and real lesson agree across identities, visibility changes an
     expect(await resolveSession(original)).toBeNull();
     expect((await probeLesson(bound, lessonOne)).resourceId).toBeNull();
     expect((await page.context().cookies()).some(c => c.name === sessionCookie)).toBe(false);
+    expect((await page.request.get(statusUrl)).status()).toBe(401);
     const signedOut = await page.goto(lessonPath);
     expect(signedOut?.status()).toBe(404);
     expect((await signedOut!.text()).includes(marker)).toBe(false);

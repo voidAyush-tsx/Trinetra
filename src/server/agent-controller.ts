@@ -1,6 +1,6 @@
 import "server-only";
 import { intake, intakeContext } from "../agents/intake";
-import { investigator } from "../agents/investigator";
+import { investigator, planInvestigation } from "../agents/investigator";
 import { AgentRun, openAI, simulation } from "../agents/provider";
 import { getConfig } from "./config";
 import { query } from "./db";
@@ -23,7 +23,7 @@ export async function caseRun(caseId: string) {
   });
 }
 
-export async function investigateTicket(session: Session | null, input: Parameters<typeof readInvestigation>[1],
+export async function startIntake(session: Session | null, input: Parameters<typeof readInvestigation>[1],
   freshnessMs: number) {
   const ticket = session?.role === "learner" && session.schoolId === lessonOne.schoolId ?
     (await query<{ report: string }>(`SELECT t.report FROM cases c
@@ -35,16 +35,46 @@ export async function investigateTicket(session: Session | null, input: Paramete
   // Anonymous requests never spend a case's provider budget.
   const run = ticket ? await caseRun(input.caseId) : new AgentRun(simulation);
   const first = await intake(run,intakeContext(ticket?.report ?? "",!!ticket,["C1"]));
-  if (!ticket) return { read: { kind:"sign_in" as const },
-    agents: { intake:first, investigation:null, audit:run.audit, review:false } };
-  const { read,tools,output } = await investigator(run, tools => {
-    // One bounded batch owns these reads. No caller-selected IDs or arguments
-    // are forwarded from the plan, including when it proposes a subset.
-    if (tools.length !== 6) throw Error("Incomplete investigation");
-    return readInvestigation(session,input,freshnessMs);
-  });
-  const selection = read.kind === "select_order" ? await intake(run,
-    intakeContext(ticket.report,true,["C1"],true)) : first;
-  return { read, agents: { intake:selection, investigation:{ tools,output }, audit:run.audit,
-    review:run.review || selection.output.next !== "INVESTIGATE" } };
+  return { run, first, ticket, session, input, freshnessMs };
+}
+
+// This object lives only for one invocation. Checkpoints never receive the
+// ticket, a session, a bound provider record, or an adapter callback.
+export function investigationSteps(...args: Parameters<typeof startIntake>) {
+  let context: Awaited<ReturnType<typeof startIntake>>;
+  let tools: Awaited<ReturnType<typeof planInvestigation>>;
+  let read: Awaited<ReturnType<typeof readInvestigation>>;
+  return {
+    async intake() {
+      context = await startIntake(...args);
+      return context.first.output.intent;
+    },
+    identified() { return !!context.ticket; },
+    async plan() {
+      tools = context.ticket ? await planInvestigation(context.run) : [];
+      return tools;
+    },
+    async collect() {
+      const { ticket, session, input, freshnessMs } = context;
+      if (ticket && tools.length !== 6) throw Error("Incomplete investigation");
+      read = ticket ? await readInvestigation(session,input,freshnessMs) : {kind:"sign_in"};
+      return read.kind === "collected" ? read.revision : null;
+    },
+    async diagnose() {
+      const { run,first,ticket } = context;
+      const { output } = await investigator(run,tools,read);
+      const selection = ticket && read.kind === "select_order" ? await intake(run,
+        intakeContext(ticket.report,true,["C1"],true)) : first;
+      return { read, agents: { intake:selection, investigation:ticket ? { tools,output } : null,
+        audit:run.audit, review:run.review || selection.output.next !== "INVESTIGATE" } };
+    },
+  };
+}
+
+export async function investigateTicket(...args: Parameters<typeof startIntake>) {
+  const steps = investigationSteps(...args);
+  await steps.intake();
+  await steps.plan();
+  await steps.collect();
+  return steps.diagnose();
 }

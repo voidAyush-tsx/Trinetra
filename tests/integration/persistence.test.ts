@@ -61,7 +61,7 @@ it("rolls back a failed migration without losing the previous migration", async 
 
 it("serializes concurrent migrations and skips them on rerun", async () => {
   const applied = await Promise.all([migrate(isolated), migrate(isolated)]);
-  expect(applied.flat().sort()).toEqual(["001_domain.sql", "002_workflow.sql", "003_case_lifecycle.sql", "004_repair.sql", "005_agent_budget.sql"]);
+  expect(applied.flat().sort()).toEqual(["001_domain.sql", "002_workflow.sql", "003_case_lifecycle.sql", "004_repair.sql", "005_agent_budget.sql", "006_workflow_runs.sql"]);
   expect(await migrate(isolated)).toEqual([]);
 });
 

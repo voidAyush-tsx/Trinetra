@@ -1,4 +1,5 @@
 import "server-only";
+import { checkVersion, advanced } from "./lease";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
@@ -26,6 +27,7 @@ export async function lock(client: PoolClient, scope: Scope) {
     LEFT JOIN incidents i ON i.school_id=c.school_id AND i.id=c.incident_id AND i.closed_at IS NULL
     WHERE c.school_id=$1 AND c.id=$2 AND a.role IN ('manager','operator')
     FOR UPDATE OF c`, [scope.schoolId, scope.caseId]);
+  checkVersion(scope);
   if (!row || row.version !== scope.expectedVersion) throw Error("Case version conflict");
   return row;
 }
@@ -51,6 +53,13 @@ export async function save(client: PoolClient, scope: Scope, current: CaseState,
   await client.query(`INSERT INTO case_events(school_id,case_id,case_version,kind,occurred_at,details)
     VALUES ($1,$2,$3,$4,$5,$6)`, [...keys, next.version, change.type.toLowerCase(), at,
     { from: current.state, to: next.state, ...change, agents }]);
+  if (next.state === "REOPENED") {
+    // Both inbox and HTTP replies start a fresh run. Fence a worker that
+    // closed the previous one but has not yet released its task.
+    await client.query(`UPDATE tasks SET completed_at=$3 WHERE school_id=$1 AND case_id=$2
+      AND kind='workflow' AND completed_at IS NULL`,[...keys,at]);
+    await client.query("INSERT INTO tasks(school_id,case_id,kind,run_at) VALUES ($1,$2,'workflow',$3)",[...keys,at]);
+  }
   if (current.state === "WAITING_PAYMENT") {
     await client.query(`UPDATE tasks SET completed_at=$3 WHERE school_id=$1 AND case_id=$2
       AND kind='policy_recheck' AND completed_at IS NULL`, [...keys, at]);
@@ -59,6 +68,7 @@ export async function save(client: PoolClient, scope: Scope, current: CaseState,
     await client.query(`INSERT INTO tasks(school_id,case_id,kind,run_at) VALUES ($1,$2,'policy_recheck',$3)`,
       [...keys, new Date(decision.nextCheckAt)]);
   }
+  advanced(next.version);
   return next;
 }
 
@@ -84,8 +94,8 @@ const offline: Controls = { ...defaults, idempotentAdapter: false, verifierAvail
 // selection hint can come from the learner. Read outside the case lock to avoid
 // holding a pooled connection while waiting for independent sources.
 export async function decideCase(scope: Scope, session: Session | null,
-  selection: { courseHint?: string; choice?: string } = {}, controls: Controls = offline) {
-  const { read, agents } = await investigateTicket(session?.schoolId === scope.schoolId ? session : null,
+  selection: { courseHint?: string; choice?: string } = {}, controls: Controls = offline, prepared?: Awaited<ReturnType<typeof investigateTicket>>) {
+  const { read, agents } = prepared ?? await investigateTicket(session?.schoolId === scope.schoolId ? session : null,
     { ...selection, caseId: scope.caseId }, controls.freshnessMs);
   let probe: PolicyInput["probe"] = null;
   if (session && read.kind === "collected" && read.value.enrolment === "active" && controls.verifierAvailable) {

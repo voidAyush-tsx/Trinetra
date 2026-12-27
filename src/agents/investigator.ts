@@ -25,12 +25,15 @@ export function investigationContext({ facts, value, line }: Collected) {
   return registry.investigator.tools.map((source,i) => ({ ref: "E"+(i+1), source, value: records[source] }));
 }
 
-export async function investigator(run: AgentRun, collect: (tools: Source[]) => Promise<Read>) {
+export async function planInvestigation(run: AgentRun) {
   const mandatory = registry.investigator.tools;
   const plan = await run.ask("investigator","PLAN",{ mode:"PLAN",courseAlias:"C1" },investigationPlan,
     { tools: [...mandatory] }, p => new Set(p.tools).size === p.tools.length);
-  const tools = completePlan(plan.tools,mandatory);
-  const read = await collect(tools);
+  return completePlan(plan.tools,mandatory);
+}
+
+export async function investigator(run: AgentRun, tools: Source[], read: Read) {
+  const mandatory = registry.investigator.tools;
   if (read.kind !== "collected") return { read, tools, output: null };
   const evidence = investigationContext(read);
   const diagnosis = read.value.reason;

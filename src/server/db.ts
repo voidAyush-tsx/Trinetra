@@ -1,10 +1,11 @@
 import "server-only";
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { activeLease, fenceCommit } from "./lease";
 import { getConfig } from "./config";
 
 const runtime = globalThis as typeof globalThis & { trinetraPool?: Pool };
 
-function getPool() {
+export function getPool() {
   if (!runtime.trinetraPool) {
     const config = getConfig();
     const pool = new Pool({
@@ -25,13 +26,17 @@ export function query<T extends QueryResultRow>(text: string, values: unknown[] 
 
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
   const client = await getPool().connect();
+  const lease = activeLease.getStore();
+  const original = lease?.version;
   let discard = false;
   try {
     await client.query("BEGIN");
     const result = await work(client);
+    await fenceCommit(client);
     await client.query("COMMIT");
     return result;
   } catch (error) {
+    if (lease && original !== undefined) lease.version = original;
     try {
       await client.query("ROLLBACK");
     } catch {

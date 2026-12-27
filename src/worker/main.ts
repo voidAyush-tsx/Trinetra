@@ -1,4 +1,4 @@
-import { processRepairTask } from "../server/outbox";
+import { runOne } from "../workflow/tasks";
 import { loadEnvConfig } from "@next/env";
 import { setTimeout as delay } from "node:timers/promises";
 import { getConfig } from "../server/config";
@@ -17,9 +17,9 @@ async function main() {
       const ready = await checkDatabase();
       if (ready) {
         try {
-          if (await processRepairTask()) { idleMs = 1000; continue; }
+          if (await runOne()) { idleMs = 1000; continue; }
         } catch {
-          console.error("Repair task interrupted. Pending work remains in PostgreSQL.");
+          console.error("Workflow task interrupted. Pending work remains in PostgreSQL.");
         }
       }
       console.log(`Worker heartbeat | idle | database ${ready ? "ready" : "unavailable"}`);

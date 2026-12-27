@@ -44,7 +44,7 @@ export function nodes(l:Lease, afterCommit?:()=>void) {
   }
   async function recheck() {
     const s = await refresh();
-    if (s.status==="awaiting_approval" && !await validReview(l)) return handoff();
+
     return s;
   }
   async function intake() {
@@ -72,7 +72,7 @@ export function nodes(l:Lease, afterCommit?:()=>void) {
         ON CONFLICT DO NOTHING RETURNING id`,[schoolId,caseId,l.version,at,s.evidenceRevision]);
       if (proposal.rowCount) {
         await client.query(`INSERT INTO approvals(school_id,proposal_id,deadline_at)
-          VALUES ($1,$2,$3)`,[schoolId,proposal.rows[0].id,new Date(+at+15*60_000)]);
+          VALUES ($1,$2,$3)`,[schoolId,proposal.rows[0].id,new Date(+at+5*60_000)]);
         await client.query(`INSERT INTO case_events(school_id,case_id,kind,occurred_at)
           VALUES ($1,$2,'review_requested',$3)`,[schoolId,caseId,at]);
       }

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { PoolClient } from "pg";
 import { defaults, evaluatePolicy } from "../domain/policy";
 import { fingerprint, withFixtureReads } from "./adapters/shared";
-import { decideCase, lock, save, type Scope } from "./cases";
+import { decideCase, invalidateReview, lock, save, type Scope } from "./cases";
 import { getClock } from "./clock";
 import { getConfig } from "./config";
 import { query, transaction } from "./db";
@@ -93,11 +93,11 @@ export async function repair(input: Command, afterCommit?: () => void): Promise<
       const approved = prior?.decision.reason === "APPROVED";
       const approval = approved && proposalRef ? (await client.query(`
         SELECT a.id,p.policy_version AS "policyVersion",p.evidence_revision AS revision,a.deadline_at
-        FROM approvals a JOIN proposals p ON p.school_id=a.school_id AND p.id=a.proposal_id
+        FROM approvals a JOIN scoped_grants p ON p.school_id=a.school_id AND p.id=a.proposal_id
         JOIN accounts m ON m.school_id=a.school_id AND m.id=a.decided_by AND m.role='manager'
         WHERE p.school_id=$1 AND p.case_id=$2 AND p.id=$3 AND p.case_version=$4 AND p.action='grant'
           AND a.status='approved' AND a.consumed_at IS NULL AND a.decided_at BETWEEN p.created_at AND $5
-          AND a.decided_at<a.deadline_at FOR UPDATE OF a`, [...keys,proposalRef,expectedVersion-2,at])).rows : [];
+          AND a.deadline_at<=p.expires_at AND a.decided_at<a.deadline_at FOR UPDATE OF a`, [...keys,proposalRef,expectedVersion-2,at])).rows : [];
       const auth = approval.length === 1 ? approval[0] : null;
       const revision = read.kind === "collected" ? fingerprint([read.revision,restricted]) : "";
       const previousGrant = (await client.query(`SELECT 1 FROM operations o JOIN cases c
@@ -113,6 +113,7 @@ export async function repair(input: Command, afterCommit?: () => void): Promise<
           read.line.lineId !== row.lineId || prior?.decision.kind !== "ALLOW" || prior.source_revision !== revision ||
           policy?.version !== prior.decision.policyVersion || approved !== !!auth || !!proposalRef !== approved ||
           decision?.kind !== "ALLOW" || decision.reason !== prior.decision.reason) {
+        if (approved) await invalidateReview(client,scope,expectedVersion-2);
         await save(client, scope, row, { type: "INVESTIGATING" }, at);
         return { kind: existing ? "pre_existing" : "reinvestigate" };
       }
@@ -131,8 +132,13 @@ export async function repair(input: Command, afterCommit?: () => void): Promise<
         VALUES ($1,$2,$3,'succeeded',$4,$4,$5,$6,$7,$8)
         ON CONFLICT DO NOTHING RETURNING id`, [...keys,key,at,expectedVersion,proposalRef,grant.rows[0].id,detail.value.id]);
       if (!created.rowCount) throw Error("Operation conflict");
-      if (auth) await client.query("UPDATE approvals SET consumed_at=$3 WHERE school_id=$1 AND id=$2",
-        [scope.schoolId,auth.id,at]);
+      if (auth) {
+        const consumed = await client.query(`UPDATE approvals a SET consumed_at=$3 FROM scoped_grants p
+          WHERE a.school_id=$1 AND a.id=$2 AND a.consumed_at IS NULL AND a.status='approved'
+          AND a.deadline_at>$3 AND p.school_id=a.school_id AND p.id=a.proposal_id`,
+        [scope.schoolId,auth.id,getClock().now()]);
+        if (consumed.rowCount!==1) throw Error("Approval expired");
+      }
       await save(client, scope, executing, { type: "VERIFYING" }, at);
       await client.query("INSERT INTO tasks(school_id,case_id,kind,run_at) VALUES ($1,$2,'verify_access',$3)", [...keys,at]);
       return { kind: "committed", operationRef: created.rows[0].id };

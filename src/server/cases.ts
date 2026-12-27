@@ -72,13 +72,20 @@ export async function save(client: PoolClient, scope: Scope, current: CaseState,
   return next;
 }
 
+export async function invalidateReview(client: PoolClient, scope: Scope, version: number) {
+  await client.query(`UPDATE approvals a SET status='stale' FROM proposals p
+    WHERE p.school_id=$1 AND p.case_id=$2 AND p.case_version=$3
+      AND a.school_id=p.school_id AND a.proposal_id=p.id AND a.status IN ('pending','approved')
+      AND a.consumed_at IS NULL`, [scope.schoolId,scope.caseId,version]);
+}
+
 async function approvalFor(client: PoolClient, scope: Scope, at: Date) {
   const { rows } = await client.query<{
     version: number; revision: string; expires: Date; valid: boolean;
   }>(`SELECT p.policy_version AS version,p.evidence_revision AS revision,a.deadline_at AS expires,
       (p.action='grant' AND p.case_version=$3 AND a.status='approved' AND a.consumed_at IS NULL AND m.role='manager'
-       AND a.decided_at >= p.created_at AND a.decided_at <= $4 AND a.decided_at < a.deadline_at) AS valid
-    FROM proposals p LEFT JOIN approvals a ON a.school_id=p.school_id AND a.proposal_id=p.id
+       AND a.decided_at >= p.created_at AND a.decided_at <= $4 AND a.decided_at < a.deadline_at AND a.deadline_at<=p.expires_at) AS valid
+    FROM scoped_grants p LEFT JOIN approvals a ON a.school_id=p.school_id AND a.proposal_id=p.id
     LEFT JOIN accounts m ON m.school_id=a.school_id AND m.id=a.decided_by
     WHERE p.school_id=$1 AND p.case_id=$2 AND p.case_version=$3`,
   [scope.schoolId, scope.caseId, scope.expectedVersion, at]);
@@ -155,6 +162,9 @@ export async function decideCase(scope: Scope, session: Session | null,
       decision.kind = "REVIEW";
       decision.reason = "AGENT_REVIEW";
       decision.ruleIds.push("AGENT_REVIEW");
+    }
+    if (approval && decision.reason !== "APPROVED") {
+      await invalidateReview(client,scope,scope.expectedVersion);
     }
     let state: CaseState = row;
     if (state.state === "OPEN" || state.state === "NEEDS_IDENTITY") {

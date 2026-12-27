@@ -39,7 +39,7 @@ export async function invokeWorkflow(lease:Lease, afterCommit?:()=>void) {
     const approved = await validReview(lease);
     if (!approved && (await query(`SELECT 1 FROM approvals a JOIN proposals p
       ON p.school_id=a.school_id AND p.id=a.proposal_id WHERE p.school_id=$1 AND p.case_id=$2
-      AND a.deadline_at>$3 AND p.case_version=$4`,[...keys,current.version])).rowCount) return;
+      AND a.status='pending' AND a.deadline_at>$3 AND p.wall_deadline>clock_timestamp() AND p.case_version=$4`,[...keys,current.version])).rowCount) return;
     await graph.invoke(new Command({resume:approved ? lease.reviewRef : "expired"}),config);
   } else {
     // A crash may leave the graph behind the committed case. Always enter

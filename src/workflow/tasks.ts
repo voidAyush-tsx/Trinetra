@@ -24,7 +24,10 @@ export async function claim() {
       GROUP BY t.school_id,t.case_id ON CONFLICT DO NOTHING`,[schoolId,now]);
     const result = await client.query<Lease>(`WITH candidate AS (
         SELECT t.school_id,t.id,c.version FROM tasks t JOIN cases c ON c.school_id=t.school_id AND c.id=t.case_id
-        WHERE t.school_id=$1 AND t.kind='workflow' AND t.completed_at IS NULL AND t.run_at<=$2
+        WHERE t.school_id=$1 AND t.kind='workflow' AND t.completed_at IS NULL AND (t.run_at<=$2 OR
+          (c.state='awaiting_approval' AND t.failures=0 AND EXISTS (SELECT 1 FROM proposals p
+            WHERE p.school_id=t.school_id AND p.case_id=t.case_id AND p.case_version=c.version
+              AND p.wall_deadline<=clock_timestamp())))
           AND (t.lease_expires_at IS NULL OR t.lease_expires_at<=clock_timestamp())
         ORDER BY t.run_at,t.id LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
       UPDATE tasks t SET lease_owner=$3,lease_expires_at=clock_timestamp()+interval '12 seconds',attempts=attempts+1

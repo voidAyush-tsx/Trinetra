@@ -102,9 +102,9 @@ export async function activity(s:Session,id:string,sequence:number) {
       array_agg(DISTINCT a->>'issue') FILTER (WHERE a ? 'issue') issues
     FROM case_events e CROSS JOIN LATERAL jsonb_array_elements(e.details->'agents'->'audit') a
     WHERE e.school_id=$1 AND e.case_id=$2 AND e.sequence<=$3 AND a->>'mode'<>'simulation'`,[...keys,sequence]);
-  return {events,usage,matched:r.matched,receipt:[
-    ["Grants / accepted notices",r.grants+" / "+r.accepted],
+  return {events,usage,matched:r.matched,verified:r.permission==="ALLOWED",receipt:[
     ["Payment",payment],["Grant",r.grant_id?"grant-••"+r.grant_id.slice(-8):"None recorded"],
+    ["Grants / accepted notices",r.grants+" / "+r.accepted],
     ["Enrolment read-back",r.exact?"Original term active":"Not confirmed"],
     ["Last lesson proof",r.permission==="ALLOWED"?"Allowed":"Not verified"],
     ["Inbox receipt",r.receipt_ref?"receipt-••"+r.receipt_ref.slice(-8):"Not delivered"],

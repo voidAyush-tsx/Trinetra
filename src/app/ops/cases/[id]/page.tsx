@@ -13,7 +13,7 @@ export default async function CasePage({params}:PageProps<"/ops/cases/[id]">) {
   const c=s && await staffCase(s,id);
   if (!c) notFound();
   const {review:r,handoff:h}=c;
-  const {events,receipt,usage,matched}=await activity(s,id,c.sequence);
+  const {events,receipt,usage,matched,verified}=await activity(s,id,c.sequence);
   const next:Record<string,string>={
     AWAITING_APPROVAL:r?.status==="approved"?"Wait for the worker to recheck the decision.":"A manager must check the proposal.",
     NEEDS_IDENTITY:"Confirm the learner’s signed-in account.", WAITING_PAYMENT:"Wait for the scheduled payment check.",
@@ -39,7 +39,7 @@ export default async function CasePage({params}:PageProps<"/ops/cases/[id]">) {
         <h2 className="text-xl font-bold">At investigation</h2>
         <p className="mt-2">Matched capture · Webhook HTTP 200 · Enrolment job failed</p>
         <p className="mt-2 text-sm">The acknowledgement confirms delivery only. The linked job log confirms failure.</p>
-        <a className="back-link mt-3" href="#proof">View independent lesson check</a>
+        {verified && <a className="back-link mt-3" href="#proof">View independent lesson check</a>}
       </article>}
       {r && <article className="rounded-2xl border border-teal-100 bg-teal-50/50 p-5">
         <p className="eyebrow">Grant proposal · {r.status}</p>

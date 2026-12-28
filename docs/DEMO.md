@@ -18,7 +18,7 @@
 
 ## 0:45–1:45 · Prove recovery
 
-**B** In **Case activity**, point to the recorded grant, then the simulated timeout after commit. “The response went missing. A new transaction found the same operation and enrolment.” Return to **View independent lesson check**. In **Repair receipt**, read the masked grant, active original term, Allowed, one grant, one accepted notice, receipt reference and CLOSED. If any proof is absent, stop the success claim.
+**B** In **Case activity**, point to the highlighted **Lost-response recovery confirmed** card and the recorded grant + simulated timeout after commit event. “The response went missing. A new transaction found the same operation and enrolment.” Return to **View independent lesson check**. In **Repair receipt**, read the masked grant, active original term, Allowed, one grant, one accepted notice, receipt reference and CLOSED. If any proof is absent, stop the success claim.
 
 **A** Click **View inbox**, show the single confirmation and use **Open Lesson 1**. Show the SELECT statement ending in `FROM library_books;`. “The learner can open the first paid lesson. We can show exactly which check passed.”
 

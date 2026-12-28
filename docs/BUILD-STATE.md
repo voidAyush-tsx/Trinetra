@@ -1,5 +1,34 @@
 # TRINETRA build state
 
+**Step 16 · 2026-12-28.** Complete Product Design, UI/UX and Frontend Engineering Overhaul. See [UI-AUDIT.md](UI-AUDIT.md), [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md), [FRONTEND-ARCHITECTURE.md](FRONTEND-ARCHITECTURE.md), and [UI-TEST-REPORT.md](UI-TEST-REPORT.md). No commits, pushes, deployments, cloud changes, or external calls were made.
+
+## Frontend overhaul & design system
+
+- **Design system & brand identity:** Self-hosted Geist & Geist Mono variable `.woff2` fonts in `public/fonts/` (Indian Rupee `₹` + tabular numbers, zero external font requests), semantic colour and motion tokens in `src/app/globals.css`, scalable `src/app/icon.svg` favicon, `lucide-react` icons, `clsx` + `tailwind-merge` (`src/lib/cn.ts`), and reusable primitives under `src/components/ui/` (`brand.tsx`, `badge.tsx`, `alert.tsx`, `copy-button.tsx`, `breadcrumbs.tsx`, `empty-state.tsx`).
+- **Shell, navigation & live updates:** Skip-to-content link, role-aware top navigation with role badges, branded `src/app/not-found.tsx`, refined `error.tsx`/`unavailable.tsx`/`loading-link.tsx`, and upgraded `src/app/live.tsx` (`useTransition` refresh + manual retry control on disconnect). Protected routes intentionally omit streaming `loading.tsx` to preserve exact HTTP 404 status codes.
+- **Learner & demo experience:** Role-aware Home (`/`), structured Demo launcher (`/demo`, `controls.tsx`) with environment bar and one-click learner link copy, elevated SQL Basics dashboard (`/learn`, `course.tsx`), server-only syntax-highlighted SQL lesson with Copy SQL (`/learn/[courseId]/[lessonId]`), support form with live character counter and status-badged history (`/support`), 6-stage backend-mapped `ResolutionTracker` + one-time `VerifiedSealOnce` (`/support/[id]`), and timestamped verified Secure Inbox (`/inbox`, `src/server/inbox.ts` extended with `deliveredAt` and `caseRef`).
+- **Operations, approvals & incidents:** High-priority incident pause alert banner, filter tabs with authorized counts, and client-side search/sort (`src/components/operations/case-queue-client.tsx`) on `/ops`; structured Investigation Summary, highlighted Lost-Response Recovery callout, Agent vs Service timeline differentiation, and hex-safe Repair Receipt on `/ops/cases/[id]`; polished Manager decision form (`decision.tsx`) and review queue/history (`/ops/approvals`); structured Incident view (`/ops/incidents/[id]`); safe stale-lock verification in `scripts/demo.ts`.
+
+## Step 16 checks
+
+**PASS** with Node v24.24.0 (`/tmp/trinetra06/node_modules/.bin`), pnpm 12.16.1, PostgreSQL 16 (`127.0.0.1:5433`), Playwright Chromium, and Docker BuildKit:
+
+- `pnpm lint` — 0 errors, 0 warnings.
+- `pnpm typecheck` — clean (`next typegen && tsc --noEmit`).
+- `pnpm test` — 129 / 129 unit tests passed (9 files).
+- `pnpm test:integration` — 111 / 111 isolated PostgreSQL tests passed (11 files).
+- `pnpm test:acceptance` — 18 / 18 variants covering 14 / 14 acceptance cases passed.
+- `pnpm test:e2e` — 10 / 10 Playwright tests passed (all 8 existing + 2 new responsive/a11y/ops-search specs across all 9 required viewports from 320×568 to 1920×1080).
+- `pnpm build` — Next.js 16.5.3 Turbopack production build succeeded in 2.9s.
+- `pnpm demo:new`, `demo:start`, `demo:doctor`, `demo:smoke` — passed in 16.96s (`demo_c546ad55c99b45d3a82d0695b4a4c5ae`, 10.735s actions excluding setup).
+- `docker build -t trinetra:private-local .`, `python3 scripts/staging-smoke.py`, `python3 scripts/check-secrets.py --image` — passed (0 secret matches across 171 working files and 645 Next build files; private staging gate preserved).
+- **Visual review:** Two full screenshot passes captured in `.trinetra-ui-review/` (excluded from Git and Docker) and inspected visually across desktop, tablet, mobile, verification, and error states.
+
+**BLOCKED** · None.  
+**NOT RUN** · Spoken two-person rehearsal, external providers, cloud deployment, manual screen-reader certification, and production real-user Web Vitals.
+
+---
+
 **Step 15 · 2026-12-28.** [Private staging design, approvals, cost model and rollback](../DEPLOYMENT.md). **No cloud resources were created.** No deployment, image publication, IAM change, customer contact, external provider test or financial transaction. Keep all application traffic blocked pending account mapping and isolation review.
 
 ## Private image and runtime

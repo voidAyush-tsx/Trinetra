@@ -42,7 +42,7 @@ pnpm demo:smoke
 
 Doctor checks Node, the selected database and namespace, migration history and checksums, seeded roles and learner slot, local flags, fixture modes, fixed clock, due paid lesson, HTTP health/readiness, matching sign-in option and a worker PID with a heartbeat under ten seconds old. Expect `PASS · app ready · worker heartbeat current`. Smoke uses four isolated headless Chromium contexts. It prints elapsed milliseconds for setup and each segment and a final PASS with masked evidence. A failed run has no pass.json. A second smoke or live take needs a new namespace.
 
-Use Ctrl+C in terminal 1. Expect `Worker stopped`. Repeat both terminal 1 commands and run only doctor before a **manual** take. If the database is down, start the existing service or correct the two local URLs. If port 3200 is occupied, stop the competing service first. After a hard kill, check the PID in .trinetra-demo/lock and confirm both child processes are gone before removing a stale lock. Never drop a schema to fix a startup problem.
+Use Ctrl+C in terminal 1. Expect `Worker stopped`. Repeat both terminal 1 commands and run only doctor before a **manual** take. If the database is down, start the existing service or correct the two local URLs. If port 3200 is occupied, stop the competing service first. After a hard kill, `demo:new` and `demo:start` automatically clear a stale `.trinetra-demo/lock` only after verifying the recorded PID is dead, the worker heartbeat is stale, and port 3200 is free; if an active process or port is detected, stop it cleanly first. Never drop a schema to fix a startup problem.
 
 ## What the demo runs
 

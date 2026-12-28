@@ -1,5 +1,180 @@
 # TRINETRA build state
 
+**Step 12 · 2026-12-27.** Read [the contract](TRINETRA.md) before continuing.
+This handoff covers synthetic acceptance and the pilot protocol only.
+
+## Acceptance and reporting
+
+The repository had no trinetra-kit/tests/cases.json. The equivalent test-only
+specification lives in tests/acceptance/cases.json. Each Vitest example
+starts from the existing migrated two-school fixture in a new random
+PostgreSQL test schema. tests/acceptance/exercise.ts applies patches and
+runs the actions without receiving expected outcomes. The normal controller,
+worker tasks, payment and lesson readers, manager ledger, monitor and
+delivery service run against that schema. Case 02 exercises a mismatched
+session at the controller and checks the other learner's API denial.
+
+tests/acceptance/acceptance.test.ts compares observed records to the
+specification and checks grant scope, original term, ordered events, review
+actor and role, access proof and delivery receipt. It regenerates
+[Markdown](../reports/acceptance.md) and [JSON](../reports/acceptance.json)
+on each run. Every variant within an ID must pass. Incomplete IDs, wrong
+grants, duplicates and false closures prevent a demo pass. References are
+masked correlations within the run. Disposable schemas are removed after
+each test. No existing demo evidence is deleted.
+
+The duplicate test releases concurrent submissions and events at one
+barrier. For restart recovery tests/e2e/crash-worker.ts now accepts the
+isolated acceptance schema as well as the browser schema. The worker dies
+at the post-commit callback. The test observes its exit and reads the grant
+before expiring the abandoned lease locally. Playwright also exercises
+real lease recovery. tests/e2e/access.spec.ts now checks the reopened mobile
+view against the original operation, receipt and ordered reply history.
+
+Migration 009_course_admin.sql extends the handoff queue constraint.
+src/domain/transitions.ts and src/server/outbox.ts route persistent probe
+failure to course admin. tests/integration/persistence.test.ts checks the
+new migration history. src/server/portal.ts and src/app/support/[id]/page.tsx
+show the scheduled date in India time using the owned line and lesson.
+package.json adds the acceptance and combined check commands. No new
+dependencies. [PILOT.md](PILOT.md) predefines the three-arm comparison,
+measurement denominators, safety criteria and 30% staff-time target.
+
+## Commands
+
+Use the local PostgreSQL 16 service, configured loopback development and
+test URLs, Node 24.24.0, pnpm 12.16.1 and the installed Chromium. The
+temporary Node path below is specific to this workspace.
+
+```bash
+export PATH=/tmp/trinetra06/node_modules/.bin:$PATH NEXT_TELEMETRY_DISABLED=1
+pnpm db:migrate
+APP_ENV=test pnpm db:migrate
+pnpm test:acceptance
+pnpm typecheck
+pnpm lint
+pnpm check
+git diff --check a0c46ab
+git diff --cached --check
+```
+
+The combined check runs lint, typecheck, unit tests, integration tests,
+acceptance, Playwright and production build in sequence. Run
+`pnpm test:e2e` alone to repeat only the browser suite.
+
+**PASS** Migration 009 applied in both local databases. The final
+`pnpm check` passed lint, typecheck, 108 unit tests, 98 PostgreSQL
+integration tests, 18 acceptance variants covering 14/14 IDs, eight
+Chromium tests and the Next.js production build. Repeated acceptance runs
+started clean. Zero wrong grants, duplicate grants or false closures.
+An initial browser run matched both the pause-lift heading and the Next.js
+route announcer. Narrowing the assertion to the heading resolved it.
+
+**Manual verification performed** Inspected the private 390px screenshot
+after a same-issue reply. It showed the pending check and reply confirmation
+without a stale success link. The browser test also confirmed one original
+operation, one receipt, the ordered close/reopen/reply events and EXPLAINED.
+
+**BLOCKED** None. **NOT RUN** Real customer or provider operations, a live
+pilot or deployment. The 30% reduction is a target. Staff minutes and all
+pilot results remain unmeasured. No later step started.
+
+## Previous handoff
+
+**Step 11 · 2026-12-27.** Read [the contract](TRINETRA.md) before continuing.
+Only synthetic fixtures were used. The provider endpoint remains disabled.
+
+## Order monitoring and fault scenarios
+
+Migration 008 adds the monitor queue, school cursor, order detections, incident
+ownership, group interlock and local run bindings. Internal fixture ingestion
+accepts only an isolated test schema. The scoped event and task commit
+together. Both the inbox and scan re-read payment details, risk, access,
+lesson rules and job history. Neither creates a workflow task or sends a notice.
+
+In local fixture mode the worker scans pilot School A every five minutes.
+It revisits 48 hours of purchases, including orders without events. Pages
+of 25 use a stable purchase-time and ID cursor, five seconds between pages
+and one monitor task per worker per second at most. Reads have a three-attempt
+budget with five and ten second retries. The grace period is two minutes
+after capture. Fixed-clock tests call scan(schoolId,true) explicitly and
+advance fixtureClock for delayed checks. Session expiry stays on wall time.
+
+A new monitor case is a private support handoff. A matching authenticated
+report reopens that same case through fresh investigation. Three distinct
+orders with correlated failures within ten minutes for one school, course
+and job version pause grants. The command rechecks under lock. A manager
+must acknowledge review and give a reason to lift the pause. Lifting queues
+nothing. Each learner must still qualify independently.
+
+## Local presenter and manual verification
+
+With local PostgreSQL running and .env configured, run `pnpm demo:namespace`.
+Copy its printed export into **both** terminals. It creates a new empty
+demo schema in the test database and leaves previous runs intact.
+
+1. Start `pnpm demo` in terminal one, then `pnpm worker` in terminal two.
+2. At /demo sign in as manager-A, return to /demo and choose three failures.
+   The footer shows fixture time. At /ops open the pause and inspect the
+   three individual case links, HTTP acknowledgements, job times and owner.
+   Confirm there are no grants. Review and lift with a reason.
+3. For a single learner scenario copy the learner link into a private
+   browser window. Sign in there and report the lock. Keep the manager
+   page open to repeat a report or apply expiry or refund during review.
+   The other initial scenarios simulate a failed job after HTTP 200,
+   lost response, lesson block, pending payment, partial refund or inbox
+   failure. Each run has its own synthetic deployment version.
+
+## Step 11 files and checks
+
+- db/migrations/008_monitor.sql, src/server/{monitor,incidents,investigate,
+  adapters/school,cases,repair,case-api,activity,ops,portal,inbox}.ts,
+  src/worker/main.ts and src/app/ops/{page,incidents/[id]/page}.tsx
+- src/server/{demo-faults,auth-request,sessions}.ts, src/app/demo/{page,controls}.tsx,
+  src/app/api/demo/runs/route.ts and [id]/faults/route.ts, package.json,
+  scripts/demo-namespace.ts and playwright.config.ts
+- tests/integration/{persistence,monitor,faults}.test.ts, tests/unit/presenter.test.ts,
+  tests/e2e/access.spec.ts and docs/BUILD-STATE.md
+
+The offline Node cache was empty. Restored the temporary runtime with npm.
+
+```bash
+npm install --no-audit --no-fund --prefix /tmp/trinetra06 node-linux-x64@24.24.0
+export PATH=/tmp/trinetra06/node_modules/.bin:$PATH NEXT_TELEMETRY_DISABLED=1
+docker start trinetra-db-1
+pnpm db:migrate
+APP_ENV=test pnpm db:migrate
+pnpm db:migrate
+pnpm demo:namespace
+pnpm exec vitest run tests/integration/monitor.test.ts
+pnpm exec vitest run tests/integration/{faults,monitor}.test.ts
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm test:integration
+pnpm test:e2e
+pnpm test:e2e --grep 'three-order pause'
+SESSION_SECRET= DATABASE_URL= TEST_DATABASE_URL= OPENAI_API_KEY= pnpm build
+git diff --check 36ae99b
+git diff --cached --check
+```
+
+**PASS** Migration 008 on both local databases and zero changes on repeat,
+namespace creation, typecheck, lint, 108 unit tests, 98 PostgreSQL integration
+tests, 8 Chromium tests, the focused incident browser rerun and production
+build. Initial parallel integration run timed out on concurrent migration
+at five seconds. The final script caps test workers at three without changing
+any timeout. Two scans yielded three private reviews, one incident, zero
+grants and no duplicate cases. Separate tests covered acknowledged and absent
+webhooks, the School B boundary, delayed refunds, group pause at execution,
+a ten-minute outlier, manager-only lift and production/hosted guards.
+
+**BLOCKED** None. **NOT RUN** Live provider calls, public deployment, a
+five-minute wall-clock soak or a separate human walkthrough. Browser tests
+used the real local worker and simulated sources. No later step started.
+
+## Previous handoff
+
 **Step 10 · 2026-12-27.** Read [the contract](TRINETRA.md) and the next
 numbered prompt before continuing. No later step started.
 

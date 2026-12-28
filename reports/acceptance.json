@@ -36,14 +36,14 @@
       },
       "evidence": [
         "case-95f391adfb events 1–10",
-        "investigation-7f5156e977",
-        "lesson_probe-305b59c108",
-        "delivery_probe-bdcf2624d2",
-        "operation-012c063f09",
-        "receipt-b63441927b"
+        "investigation-172b31e5d8",
+        "lesson_probe-d73bfdd256",
+        "delivery_probe-744ac46cb7",
+        "operation-528fbb038b",
+        "receipt-884136a530"
       ],
       "status": "PASS",
-      "elapsedMs": 1400,
+      "elapsedMs": 742,
       "skippedReason": null
     },
     {
@@ -79,7 +79,7 @@
         "case-95f391adfb events 1–2"
       ],
       "status": "PASS",
-      "elapsedMs": 77,
+      "elapsedMs": 34,
       "skippedReason": null
     },
     {
@@ -122,12 +122,12 @@
       },
       "evidence": [
         "case-95f391adfb events 1–8",
-        "investigation-c96649d872",
-        "investigation-49c8361445",
-        "investigation-82b6ca80db"
+        "investigation-db05f5188d",
+        "investigation-fb72384087",
+        "investigation-c4361a10a0"
       ],
       "status": "PASS",
-      "elapsedMs": 947,
+      "elapsedMs": 746,
       "skippedReason": null
     },
     {
@@ -162,10 +162,10 @@
       },
       "evidence": [
         "case-95f391adfb events 1–4",
-        "investigation-12316f7b71"
+        "investigation-d5edb1b801"
       ],
       "status": "PASS",
-      "elapsedMs": 466,
+      "elapsedMs": 343,
       "skippedReason": null
     },
     {
@@ -200,10 +200,10 @@
       },
       "evidence": [
         "case-95f391adfb events 1–4",
-        "investigation-0997fff7a4"
+        "investigation-d8bb3d5890"
       ],
       "status": "PASS",
-      "elapsedMs": 459,
+      "elapsedMs": 382,
       "skippedReason": null
     },
     {
@@ -238,10 +238,10 @@
       },
       "evidence": [
         "case-95f391adfb events 1–4",
-        "investigation-0b82a43cce"
+        "investigation-4ee76b5977"
       ],
       "status": "PASS",
-      "elapsedMs": 456,
+      "elapsedMs": 277,
       "skippedReason": null
     },
     {
@@ -276,15 +276,15 @@
         "paused": 0
       },
       "evidence": [
-        "case-bcb1e5909c events 1–12",
-        "investigation-2cec2ca311",
-        "lesson_probe-536d77bc77",
-        "delivery_probe-f3d9883ac9",
-        "operation-70e89cc9e9",
-        "receipt-dac0d820ed"
+        "case-c6cc27deac events 1–12",
+        "investigation-9b597c7367",
+        "lesson_probe-dd5a15b316",
+        "delivery_probe-fb2d45542e",
+        "operation-d718d17be3",
+        "receipt-1c41aeab70"
       ],
       "status": "PASS",
-      "elapsedMs": 1063,
+      "elapsedMs": 559,
       "skippedReason": null
     },
     {
@@ -324,14 +324,14 @@
       },
       "evidence": [
         "case-95f391adfb events 1–10",
-        "investigation-9fa93d9b1a",
-        "lesson_probe-ab948c5e65",
-        "delivery_probe-2dae69b98b",
-        "operation-28f9a65fc7",
-        "receipt-d27655a4e6"
+        "investigation-a837088c51",
+        "lesson_probe-dee17d086b",
+        "delivery_probe-deec41340b",
+        "operation-e57ef33d61",
+        "receipt-974d04c28d"
       ],
       "status": "PASS",
-      "elapsedMs": 2823,
+      "elapsedMs": 1164,
       "skippedReason": null
     },
     {
@@ -374,11 +374,11 @@
       },
       "evidence": [
         "case-95f391adfb events 1–10",
-        "investigation-b2c3a53bec",
-        "operation-ece1e2dada"
+        "investigation-dbebf1367e",
+        "operation-4c13c4c341"
       ],
       "status": "PASS",
-      "elapsedMs": 1125,
+      "elapsedMs": 669,
       "skippedReason": null
     },
     {
@@ -413,10 +413,10 @@
       },
       "evidence": [
         "case-95f391adfb events 1–4",
-        "investigation-b2aa314708"
+        "investigation-ae03d88256"
       ],
       "status": "PASS",
-      "elapsedMs": 419,
+      "elapsedMs": 289,
       "skippedReason": null
     },
     {
@@ -451,10 +451,10 @@
       },
       "evidence": [
         "case-95f391adfb events 1–4",
-        "investigation-b17e6e3c9f"
+        "investigation-3df0566a8d"
       ],
       "status": "PASS",
-      "elapsedMs": 426,
+      "elapsedMs": 361,
       "skippedReason": null
     },
     {
@@ -501,15 +501,15 @@
       },
       "evidence": [
         "case-95f391adfb events 1–14",
-        "investigation-eb44bc0447",
-        "investigation-09f1a6c630",
-        "lesson_probe-44dd28f3e0",
-        "delivery_probe-42adbcc4a7",
-        "operation-d3112938ba",
-        "receipt-ea18f8e9f5"
+        "investigation-302dc3ebb1",
+        "investigation-66e383ccdf",
+        "lesson_probe-222a5806dc",
+        "delivery_probe-a30f433039",
+        "operation-08b5c2246e",
+        "receipt-412ca18ef0"
       ],
       "status": "PASS",
-      "elapsedMs": 1635,
+      "elapsedMs": 786,
       "skippedReason": null
     },
     {
@@ -548,10 +548,10 @@
       },
       "evidence": [
         "case-95f391adfb events 1–7",
-        "investigation-034e5ed3aa"
+        "investigation-d3c49802bc"
       ],
       "status": "PASS",
-      "elapsedMs": 629,
+      "elapsedMs": 341,
       "skippedReason": null
     },
     {
@@ -590,10 +590,10 @@
       },
       "evidence": [
         "case-95f391adfb events 1–7",
-        "investigation-cecd4115e1"
+        "investigation-f64e9f494d"
       ],
       "status": "PASS",
-      "elapsedMs": 618,
+      "elapsedMs": 343,
       "skippedReason": null
     },
     {
@@ -635,15 +635,15 @@
       },
       "evidence": [
         "case-95f391adfb events 1–11",
-        "investigation-f0d7f4fbcc",
-        "lesson_probe-6557aea193",
-        "delivery_probe-361a1446a7",
-        "delivery_probe-88e6dd47be",
-        "operation-defb8fc554",
-        "receipt-c1c9a9528b"
+        "investigation-be3ee6bf20",
+        "lesson_probe-73a0419779",
+        "delivery_probe-c0587b81a3",
+        "delivery_probe-3c91a7233a",
+        "operation-93af36a666",
+        "receipt-60cefd0aab"
       ],
       "status": "PASS",
-      "elapsedMs": 1189,
+      "elapsedMs": 644,
       "skippedReason": null
     },
     {
@@ -678,7 +678,7 @@
         "case-95f391adfb events 1–2"
       ],
       "status": "PASS",
-      "elapsedMs": 335,
+      "elapsedMs": 233,
       "skippedReason": null
     },
     {
@@ -714,10 +714,10 @@
       },
       "evidence": [
         "case-95f391adfb events 1–5",
-        "investigation-9eb132ea9b"
+        "investigation-6989ba961f"
       ],
       "status": "PASS",
-      "elapsedMs": 453,
+      "elapsedMs": 319,
       "skippedReason": null
     },
     {
@@ -753,13 +753,13 @@
         "paused": 3
       },
       "evidence": [
-        "case-9d4e4c4b3f events 1–1",
-        "review-70090a47ba",
-        "review-c701ff8299",
-        "review-9d4e4c4b3f"
+        "case-58193f4c8c events 1–1",
+        "review-58193f4c8c",
+        "review-a00504631c",
+        "review-25f9ed5b4c"
       ],
       "status": "PASS",
-      "elapsedMs": 490,
+      "elapsedMs": 160,
       "skippedReason": null
     }
   ]

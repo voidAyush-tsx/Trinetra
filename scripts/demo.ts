@@ -2,6 +2,7 @@ import {loadEnvConfig} from "@next/env";
 import {spawn} from "node:child_process";
 import {createHash,randomBytes,randomUUID} from "node:crypto";
 import {mkdir,readFile,readdir,rename,unlink,writeFile} from "node:fs/promises";
+import {createConnection} from "node:net";
 import {createInterface} from "node:readline";
 import {getConfig} from "../src/server/config";
 import {closePool,query,transaction} from "../src/server/db";
@@ -19,9 +20,35 @@ const root=".trinetra-demo", origin="http://127.0.0.1:3200", school=lessonOne.sc
 const command=process.argv[2];
 const keys=["OPENAI_API_KEY","RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET","RAZORPAY_WEBHOOK_SECRET",
   "RAZORPAY_ACCOUNT_ID","RAZORPAY_TEST_ORDER_ID","RAZORPAY_TEST_PAYMENT_ID"];
-let stage="Node 24 required";
+let stage="Node 24 required (see .nvmrc). Switch to Node 24 LTS before running pnpm demo:*";
 function check(ok:unknown,message:string):asserts ok {
   if(!ok) {stage=message;throw Error(message);}
+}
+function pidAlive(pid:number) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function portOpen(port:number) {
+  return new Promise<boolean>(resolve => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    socket.once("connect", () => { socket.destroy(); resolve(true); });
+    socket.once("error", () => { socket.destroy(); resolve(false); });
+  });
+}
+async function clearStaleLockIfSafe() {
+  const lockPath = root + "/lock";
+  const raw = await readFile(lockPath, "utf8").catch(() => null);
+  if (raw === null) return;
+  const lockPid = Number(raw.trim());
+  const beatRaw = await readFile(root + "/heartbeat", "utf8").catch(() => null);
+  const beat = beatRaw ? (JSON.parse(beatRaw) as { pid?: number; time?: number }) : null;
+  const workerAlive = beat?.pid ? pidAlive(beat.pid) : false;
+  const beatFresh = beat?.time ? Math.abs(Date.now() - beat.time) < 15000 : false;
+  const appListening = await portOpen(3200);
+  if (!pidAlive(lockPid) && !workerAlive && !beatFresh && !appListening) {
+    await unlink(lockPath).catch(() => {});
+    console.log("Removed stale demo lock (PID", lockPid, "not running, heartbeat stale, port 3200 free).");
+  }
 }
 async function prepare() {
   stage="Migrate and seed the new namespace";
@@ -134,14 +161,16 @@ async function main() {
   stage="Connect to local test DB. Check PostgreSQL and pnpm db:setup";
   const mainId=fresh?"":await readFile(root+"/"+schema+".learner","utf8");
   if(fresh) {
-    check(!(await readdir(root)).includes("lock"),"Stop demo:start before demo:new");
+    await clearStaleLockIfSafe();
+    check(!(await readdir(root)).includes("lock"),"Demo is currently running (active lock found). Stop demo:start before demo:new");
     await query("CREATE SCHEMA "+schema);
   }
   check((await query("SELECT 1 WHERE current_schema()=$1 AND current_database()=$2",
     [schema,new URL(config.TEST_DATABASE_URL).pathname.slice(1)])).rowCount,"Wrong database or schema");
   check(await presenter(new Headers({host:new URL(origin).host,"x-forwarded-for":"127.0.0.1",origin})),"Demo flags or local host check failed");
   if(fresh || command==="start") {
-    stage="Demo already running. Stop it first or check the local runtime lock";
+    await clearStaleLockIfSafe();
+    stage="Demo already running. Stop it first or run pnpm demo:doctor to inspect the active run";
     await writeFile(root+"/lock",String(process.pid),{flag:"wx"});
     try {
       const run=await inspect(schema,fresh?await prepare():mainId);

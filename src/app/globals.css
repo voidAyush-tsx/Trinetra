@@ -1,46 +1,315 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/geist-latin-ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/geist-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/geist-mono-latin-ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/geist-mono-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme {
+  /* Brand palette (Team Avid · Trinetra) */
   --color-teal-950: #003332;
-  --color-teal-900: #003332;
+  --color-teal-900: #00423f;
   --color-teal-800: #006b5c;
+  --color-teal-700: #007d6c;
+  --color-teal-600: #0f8a78;
+  --color-teal-200: #c3eed4;
   --color-teal-100: #acedc6;
-  --color-teal-50: #eaf8ef;
+  --color-teal-50: #edf9f2;
+
+  /* Warm neutrals */
+  --color-ivory-50: #faf8ef;
+  --color-ivory-100: #f3f0e4;
+  --color-ivory-200: #e7e2d1;
+
+  /* Semantic accents */
+  --color-amber-950: #5c1e04;
   --color-amber-900: #ab3d0b;
-  --color-slate-600: #50645f;
-  --color-slate-200: #d7dfd9;
-  --radius-2xl: 12px;
-  --radius-3xl: 12px;
+  --color-amber-700: #c84b11;
+  --color-amber-500: #ff894a;
+  --color-amber-100: #fde8dc;
+  --color-amber-50: #fff6f1;
+
+  /* Ink & borders */
+  --color-slate-900: #0d2423;
+  --color-slate-800: #1b3634;
+  --color-slate-700: #2f4b48;
+  --color-slate-600: #4c6460;
+  --color-slate-500: #637b77;
+  --color-slate-300: #b8c6c1;
+  --color-slate-200: #d8e0dc;
+  --color-slate-100: #eef2f0;
+
+  /* Fonts */
+  --font-sans: "Geist", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Code", Menlo, monospace;
+
+  /* Restrained radii (8–12px for interactive surfaces) */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+  --radius-3xl: 16px;
 }
+
 :root {
-  background:#faf8ef;
-  color:#003332;
-  font-family:Inter, "Noto Sans", "DejaVu Sans", Arial, sans-serif;
-  overflow-wrap:anywhere;
+  --bg-canvas: #faf8ef;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #f6f4ea;
+  --bg-surface-tint: #edf9f2;
+  --text-primary: #003332;
+  --text-secondary: #2f4b48;
+  --text-muted: #4c6460;
+  --border-subtle: #d8e0dc;
+  --border-strong: #839a93;
+  --action-primary: #006b5c;
+  --action-primary-hover: #004e43;
+  --focus-ring: #006b5c;
+  --focus-ring-dark: #acedc6;
+  --motion-fast: 150ms;
+  --motion-base: 220ms;
+  --motion-slow: 300ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
 }
-:focus-visible {outline:3px solid #006b5c;outline-offset:4px}
-header :focus-visible {outline-color:#acedc6}
-header nav a {padding:8px 0;border-bottom:2px solid transparent}
-header nav a:hover, header nav a[aria-current] {color:#acedc6;border-color:#acedc6}
-button:not(:disabled) {cursor:pointer}
-button:disabled {opacity:.55}
-input,textarea,select {min-width:0}
-main :is(section,article,div,dl,li) {min-width:0}
-.banner {background:#d9f4e2 url("/layers.svg") right 4% center / min(40%,400px) auto no-repeat}
-@media (max-width:47.99rem) {.banner {background-image:none}}
-@media (prefers-reduced-motion:reduce) {
-  *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+
+body {
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
 }
+
+/* Accessible focus indicators */
+:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+header :focus-visible {
+  outline-color: var(--focus-ring-dark);
+}
+
+/* Skip to content link */
+.skip-link {
+  position: absolute;
+  top: -120px;
+  left: 1rem;
+  z-index: 100;
+  padding: 0.75rem 1.25rem;
+  border-radius: 8px;
+  background: #003332;
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: 0 4px 16px rgba(0, 51, 50, 0.25);
+  transition: top var(--motion-fast) var(--ease-standard);
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+input,
+textarea,
+select {
+  min-width: 0;
+}
+
+main :is(section, article, div, dl, li) {
+  min-width: 0;
+}
+
+/* Restrained home hero surface */
+.banner {
+  background-color: #e4f6ea;
+  background-image: url("/layers.svg");
+  background-position: right 4% center;
+  background-size: min(38%, 380px) auto;
+  background-repeat: no-repeat;
+}
+
+@media (max-width: 47.99rem) {
+  .banner {
+    background-image: none;
+  }
+}
+
+/* Signature Trinetra verification animation */
+@keyframes trinetra-draw {
+  from {
+    stroke-dashoffset: 64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes trinetra-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes trinetra-dot {
+  0% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-verify-check {
+  stroke-dasharray: 64;
+  stroke-dashoffset: 0;
+  animation: trinetra-draw 420ms var(--ease-standard) both;
+}
+
+.animate-fade-up {
+  animation: trinetra-fade-up 240ms var(--ease-standard) both;
+}
+
+.animate-verify-dot-1 {
+  animation: trinetra-dot 300ms var(--ease-standard) 40ms both;
+}
+.animate-verify-dot-2 {
+  animation: trinetra-dot 300ms var(--ease-standard) 140ms both;
+}
+.animate-verify-dot-3 {
+  animation: trinetra-dot 300ms var(--ease-standard) 240ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Semantic component classes */
 @layer components {
-  .eyebrow {@apply text-xs font-bold uppercase tracking-[.13em] text-teal-800}
-  .title {@apply text-3xl font-bold tracking-tight}
-  .action {@apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-teal-800 px-6 py-3 text-sm font-bold text-white hover:bg-teal-950}
-  .surface {@apply rounded-xl border border-slate-200 bg-white p-6 sm:p-8}
-  .back-link {@apply inline-block font-semibold text-teal-800 underline-offset-4 hover:underline}
-  .tag {@apply inline-block rounded-lg bg-teal-50 px-3 py-2 text-xs font-bold text-teal-900}
-  .field {@apply mt-2 block w-full rounded-lg border border-[#839a93] bg-white p-3 font-normal}
-  .facts {@apply mt-4 divide-y divide-slate-200 text-sm}
-  .facts > div {@apply flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3}
-  .facts dt {@apply text-slate-600}
-  .facts dd {@apply font-semibold}
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.12em] text-teal-800;
+  }
+
+  .title {
+    @apply text-2xl font-bold tracking-tight text-teal-950 sm:text-3xl;
+  }
+
+  .section-heading {
+    @apply text-lg font-bold tracking-tight text-teal-950 sm:text-xl;
+  }
+
+  .action {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-teal-800 px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors duration-150 hover:bg-teal-950 active:translate-y-[0.5px];
+  }
+
+  .action-secondary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-teal-950 shadow-2xs transition-colors duration-150 hover:border-teal-800 hover:bg-teal-50/60;
+  }
+
+  .action-danger {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-amber-900/30 bg-amber-50 px-5 py-2.5 text-sm font-semibold text-amber-950 transition-colors duration-150 hover:bg-amber-100;
+  }
+
+  .surface {
+    @apply rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,51,50,0.04)] sm:p-7;
+  }
+
+  .surface-subtle {
+    @apply rounded-xl border border-slate-200/90 bg-ivory-50/70 p-4 sm:p-5;
+  }
+
+  .back-link {
+    @apply inline-flex items-center gap-1.5 text-sm font-semibold text-teal-800 underline-offset-4 transition-colors duration-150 hover:text-teal-950 hover:underline;
+  }
+
+  .tag {
+    @apply inline-flex items-center gap-1.5 rounded-md bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-950 ring-1 ring-inset ring-teal-200;
+  }
+
+  .field {
+    @apply mt-1.5 block w-full rounded-lg border border-[#839a93] bg-white px-3.5 py-2.5 text-sm font-normal text-teal-950 transition-colors duration-150 placeholder:text-slate-500 focus:border-teal-800 focus:outline-none;
+  }
+
+  .facts {
+    @apply mt-4 divide-y divide-slate-200/80 text-sm;
+  }
+
+  .facts > div {
+    @apply flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3;
+  }
+
+  .facts dt {
+    @apply text-slate-600;
+  }
+
+  .facts dd {
+    @apply font-semibold text-teal-950 tabular-nums;
+  }
+
+  .mono-ref {
+    @apply font-mono text-xs font-semibold tracking-tight tabular-nums;
+  }
 }

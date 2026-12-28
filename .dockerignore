@@ -10,8 +10,12 @@
 !src/**/*.tsx
 !src/**/*.css
 !src/**/*.ico
+!src/**/*.svg
+!src/**/*.woff2
 !public/
 !public/layers.svg
+!public/fonts/
+!public/fonts/*.woff2
 !db/
 !db/migrations/
 !db/migrations/*.sql
@@ -22,6 +26,7 @@
 **/.env*
 **/.git
 **/.trinetra-demo
+**/.trinetra-ui-review
 **/reports
 **/node_modules
 **/*.pem

@@ -1,5 +1,42 @@
 # TRINETRA build state
 
+**Step 14 · 2026-12-28.** [Judge setup and private fallback](README-DEMO.md) · [Three-minute script](DEMO.md).
+
+## Local rehearsal
+
+- package.json and scripts/demo{,-smoke}.ts add schema creation, service supervision, doctor and a four-context browser check. .gitignore excludes the private .trinetra-demo directory. Each passing folder holds ten original PNGs and pass.json. No shared reset.
+- db/migrations/011_order_review.sql, src/server/{demo-faults,cases,repair}.ts and tests/integration/persistence.test.ts isolate the review restriction to the refund scenario’s purchase. Both the decision and locked recheck include it. Apply migration 011 before reusing an older app database. The launcher migrates its new schema itself.
+- src/server/repair.ts records the simulated timeout recovery only after a new transaction matches the committed operation and enrolment. src/server/activity.ts and src/app/ops/cases/[id]/page.tsx show correlated evidence, receipt counts and the verified lesson check.
+
+**PASS** on Node 24.24.0, pnpm 12.16.1 and local PostgreSQL 16. Used `export PATH=/tmp/trinetra06/node_modules/.bin:$PATH NEXT_TELEMETRY_DISABLED=1` here. With Node 24 selected, run `pnpm demo:new` then `pnpm demo:start` in terminal 1. In terminal 2 run `pnpm demo:doctor` then `pnpm demo:smoke`. Stop with Ctrl+C. The harness sent SIGTERM to the supervisor and observed worker shutdown. Repeat with a new schema. The initial doctor check mistook a React text separator for a missing learner. The corrected check verifies the actual account option.
+
+| Browser segment, measured seconds | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Contexts, sign-in and controls | 10.015 | 9.557 |
+| Locked course through operator evidence, including worker closure | 3.879 | 4.194 |
+| Inspect recovery and receipt, open inbox and lesson | 1.217 | 1.509 |
+| Restricted report, refund, conflict and staged denial | 7.365 | 6.154 |
+| Staged incident and three record checks | 2.342 | 2.413 |
+| Actions excluding setup | 14.803 | 14.270 |
+| Including browser setup | 24.818 | 23.827 |
+
+These timings include screenshot capture and exclude service startup, fixture staging and spoken narration. The first pass preceded the final receipt row ordering, conditional proof link and pinned learner selection. Run 2 includes those changes.
+
+| Private folder under .trinetra-demo | Case / operation / receipt suffixes | Billing / course admin | Paused reviews |
+| --- | --- | --- | --- |
+| demo_be2befabe19541c296fdda32f866a387 | c6-f94 / f2deea5e / 68804ac6 | 95-ef2 / e6-c94 | f6-ac9, 70-b6a, 9a-8cb |
+| demo_448047f3f4064b108839e859ee518c83 | b5-0e0 / a4cd2c40 / a46f58c4 | c2-ca3 / 24-6ed | eb-449, 7a-bad, 12-f0b |
+
+Both runs confirmed one recovered operation, one original-term enrolment, two allowed probes, one accepted notice and CLOSED. The protected SELECT appeared only after access. Manager approval after a synthetic partial refund returned 409 with zero grants or notices. The pre-staged denial had one enrolment and zero notices. Each incident review had zero operations, grants and notices. Learner and operator sessions had no scenario panel and returned 403 on both manager POSTs. The trusted local sign-in picker itself permits switching roles.
+
+**Manual check** · Inspected run 2’s 04-proof.png against pass.json. Grant a4cd2c40 and receipt a46f58c4 match the displayed 1 / 1, original term, Allowed and CLOSED. To check interactively, use a new learner link and open Lesson 1 from the delivered inbox message.
+
+**PASS** · `pnpm lint`, `pnpm typecheck`, `pnpm test` (111), `pnpm test:integration` (111), `pnpm test:acceptance` (18 variants, 14/14), `pnpm test:e2e` (8), `pnpm build`. Acceptance ran in a temporary source copy to preserve tracked reports. Its pnpm preflight warned about the temporary store and ignored esbuild script. Vitest completed successfully. The initial build sandbox denied the pnpm store lock and Turbopack process port. The permitted local retry reused cached dependencies and passed.
+
+**BLOCKED** · No remaining local check. **NOT RUN** · Spoken two-person timing, external providers, production deployment and pilot measurement. Payment, model and fault inputs were synthetic. No real financial action.
+
+---
+
 **Step 13 · 2026-12-28.** [Provider setup and rollback](PROVIDERS.md)
 covers the four independent mode combinations and official references.
 The default remains fully local. No later step started.

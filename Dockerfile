@@ -1,4 +1,4 @@
-FROM node:24.24.0-bookworm-slim AS deps
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS deps
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm install --global pnpm@12.16.1 --no-audit --no-fund
@@ -12,7 +12,7 @@ RUN pnpm build && rm -rf .next/cache .next/diagnostics
 FROM deps AS production
 RUN CI=true pnpm install --offline --prod --frozen-lockfile
 
-FROM node:24.24.0-bookworm-slim AS runtime
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 APP_ENV=staging PORT=8080
 COPY --from=production /app/node_modules ./node_modules

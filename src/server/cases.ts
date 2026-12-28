@@ -1,3 +1,4 @@
+import {getConfig} from "./config";
 import "server-only";
 import { checkVersion, advanced } from "./lease";
 import { randomUUID } from "node:crypto";
@@ -151,7 +152,7 @@ export async function decideCase(scope: Scope, session: Session | null,
     const at = getClock().now();
     const decision = evaluatePolicy({
       ...lessonOne, schoolId: scope.schoolId, learnerId: row.learnerId, now: +at, policy, approval,
-      controls: { ...controls, groupPaused: row.paused || controls.groupPaused },
+      controls: { ...controls, killSwitch: controls.killSwitch || getConfig().REPAIRS_PAUSED, groupPaused: row.paused || controls.groupPaused },
       restricted, previousGrant, probe, firstWaitAt: row.firstWaitAt?.getTime() ?? null,
       identity: mismatch ? "mismatch" : active ? "verified" : "missing", evidence,
     });

@@ -1,3 +1,4 @@
+import {measured} from "@/server/telemetry";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -19,6 +20,11 @@ export const error = (status:number) => json({error:"Request unavailable"},statu
 const accepted = (caseId:string) => json({caseId,statusUrl:`/api/cases/${caseId}`},202);
 
 export async function api(request:Request, action:(session:Session)=>Promise<Response>, mutationRole:"learner"|"manager"="learner") {
+  return measured("http",undefined,()=>handle(request,action,mutationRole),
+    response=>response.ok?"ok":response.status>=500?"error":"refused");
+}
+
+async function handle(request:Request, action:(session:Session)=>Promise<Response>, mutationRole:"learner"|"manager") {
   const mutation = request.method === "POST";
   if (mutation && request.headers.get("origin") !== getConfig().APP_ORIGIN) return error(403);
   const account = await viewer();

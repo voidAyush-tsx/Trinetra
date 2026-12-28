@@ -8,7 +8,7 @@ import { checkDatabase, closePool } from "../server/db";
 
 async function main() {
   loadEnvConfig(process.cwd(), true);
-  getConfig();
+  if(getConfig().APP_ENV==="staging") throw Error("Use staging drain");
   const stop = new AbortController();
   const shutdown = () => stop.abort();
   process.once("SIGINT", shutdown);

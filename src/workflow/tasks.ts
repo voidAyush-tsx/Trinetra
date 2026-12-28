@@ -1,3 +1,4 @@
+import {measured} from "@/server/telemetry";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { getClock } from "../server/clock";
@@ -80,7 +81,7 @@ export async function runOne(afterCommit?:()=>void) {
     [schoolId,l.id,l.token]).catch(()=>{ /* The commit fence will reject expired work. */ });
   },4000);
   try {
-    await activeLease.run(l,()=>invokeWorkflow(l,afterCommit));
+    await measured("task",l.caseId,()=>activeLease.run(l,()=>invokeWorkflow(l,afterCommit)));
     await release(l,false);
     return true;
   } catch (error) {

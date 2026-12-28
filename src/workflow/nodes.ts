@@ -1,3 +1,4 @@
+import {begin,measured,stateOutcome} from "@/server/telemetry";
 import { interrupt } from "@langchain/langgraph";
 import { investigationSteps } from "../server/agent-controller";
 import { decideCase,lock,save } from "../server/cases";
@@ -24,7 +25,9 @@ export async function validReview(l:Lease) {
 // The interrupt is pure. Only the subsequent recheck can read a stored
 // approval. A resume value is a wake-up signal, never authority.
 export function review(s:State) {
-  interrupt({proposal:s.proposal});
+  const end=begin("graph.review",s.caseId);
+  try { interrupt({proposal:s.proposal}); }
+  finally { end("paused"); }
   return {pendingTask:null};
 }
 
@@ -85,10 +88,24 @@ export function nodes(l:Lease, afterCommit?:()=>void) {
     await processRepairTask(undefined,caseId);
     return refresh();
   }
-  return {
+  const raw = {
     reconcile:refresh, intake, identify:()=>({identified:steps.identified()}),
     plan:async()=>({tools:await steps.plan()}), readTools:async()=>({evidenceRevision:await steps.collect()}),
     diagnose:async()=>{ prepared=await steps.diagnose(); return {diagnosis:prepared.agents.investigation?.output?.diagnosis ?? null}; },
-    policy,propose,review,recheck:refresh,execute,verify:processPhase,notify:processPhase,finish:refresh,handoff,
+    policy,propose,recheck:refresh,execute,verify:processPhase,notify:processPhase,finish:refresh,handoff,
   };
+  function node<K extends keyof typeof raw>(key:K) {
+    const run:(state:State)=>unknown=raw[key];
+    return (state:State)=>measured("graph."+key as `graph.${K}`,caseId,async()=>{
+      if(key==="propose") return measured("approval.pause",caseId,()=>propose(state),
+        s=>s.status==="awaiting_approval"?"paused":"handoff");
+      if(key==="verify" || key==="notify") return measured(key==="verify"?"verifier":"message",
+        caseId,processPhase,stateOutcome);
+      return run(state);
+    },stateOutcome) as Promise<Awaited<ReturnType<typeof raw[K]>>>;
+  }
+  return {review,reconcile:node("reconcile"),intake:node("intake"),identify:node("identify"),
+    plan:node("plan"),readTools:node("readTools"),diagnose:node("diagnose"),policy:node("policy"),
+    propose:node("propose"),recheck:node("recheck"),execute:node("execute"),verify:node("verify"),
+    notify:node("notify"),finish:node("finish"),handoff:node("handoff")};
 }

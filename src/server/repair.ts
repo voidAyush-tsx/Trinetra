@@ -1,3 +1,4 @@
+import {begin,measured} from "@/server/telemetry";
 import "server-only";
 import { z } from "zod";
 import type { PoolClient } from "pg";
@@ -64,7 +65,11 @@ function timeout(error: unknown) {
 type Result = { kind: "committed"; operationRef: string } | { kind: "pre_existing" | "reinvestigate" | "handoff" };
 
 export async function repair(input: Command, afterCommit?: () => void): Promise<Result> {
-  const { caseId, expectedVersion, proposalRef } = command.parse(input);
+  const parsed=command.parse(input);
+  return measured("grant",parsed.caseId,()=>execute(parsed,afterCommit),result=>result.kind);
+}
+
+async function execute({caseId,expectedVersion,proposalRef}:Command,afterCommit?:()=>void):Promise<Result> {
   const scope = { schoolId: lessonOne.schoolId, caseId, expectedVersion };
   const keys = [scope.schoolId,caseId];
   if (getConfig().PAYMENTS_MODE !== "fixture") {
@@ -86,6 +91,7 @@ export async function repair(input: Command, afterCommit?: () => void): Promise<
       const { key, op, existing, paused, restricted } = await lockSources(client, scope, row.lineId);
       if (op && op.case_id === caseId && op.ready_version === expectedVersion &&
           op.proposal_id === (proposalRef ?? null) && op.status === "succeeded" && existing?.id === op.enrolment_id) {
+        begin(pass==="initial"?"duplicate":"recovery",caseId)();
         if (lost && pass !== "initial") {
           await client.query(`INSERT INTO case_events(school_id,case_id,kind,occurred_at,details)
             VALUES ($1,$2,'response_recovered',$3,$4)`, [...keys,getClock().now(),{operationId:op.id}]);

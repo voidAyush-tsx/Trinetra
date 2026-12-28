@@ -7,6 +7,7 @@ import { schoolCounts } from "../src/server/queries";
 
 async function main() {
   loadEnvConfig(process.cwd(), true);
+  if(process.env.APP_ENV==="staging") throw Error("Use staging migration");
   if (process.argv[2] === "migrate") {
     const applied = await migrate();
     console.log("Applied migrations", applied.length, ...applied);

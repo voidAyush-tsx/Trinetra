@@ -1,3 +1,4 @@
+import type {ModelPort} from "../../src/agents/provider";
 import {createHmac} from "node:crypto";
 import {it,expect,vi} from "vitest";
 import {learner,login} from "./learner-fixture";
@@ -139,4 +140,23 @@ it("hands off a previously ready fixture case when the gateway changes",async()=
   expect(await repair({caseId:a.caseId,expectedVersion:decision.version})).toEqual({kind:"handoff"});
   expect((await counts()).grants).toBe(0);
   expect(transport).not.toHaveBeenCalled();
+});
+
+it("keeps a stricter billing hold when both opt-ins are on and the model invents citations",async()=>{
+  const provider=await import("../../src/agents/provider");
+  const {transport,mode,enabled}=gateway();
+  mode.mockReturnValue({...enabled,MODEL_MODE:"openai",OPENAI_API_KEY:"unused"});
+  const respond=vi.fn<ModelPort["respond"]>(async r=>{
+    if(r.role==="investigator" && "diagnosis" in (r.simulation as object))
+      return {...r.simulation as object,evidenceRefs:["E99"]};
+    return r.simulation;
+  });
+  vi.spyOn(provider,"openAI").mockResolvedValue({mode:"openai",respond});
+  transport.mockResolvedValueOnce(page(payment)).mockResolvedValueOnce(Response.json(payment));
+  const result=await decideCase({schoolId:a.schoolId,caseId:a.caseId,expectedVersion:1},learner);
+  expect(result.agents.review).toBe(true);
+  expect(result.agents.audit.at(-1)).toMatchObject({mode:"fallback_simulation",issue:"MISMATCH"});
+  expect(result.decision.team).toBe("billing");
+  expect(JSON.stringify(respond.mock.calls.map(([r])=>r.input))).not.toMatch(/canary|pay_Test|order_Test|mock-key|mock-hook|acc_Test/);
+  expect((await counts()).grants).toBe(0);
 });

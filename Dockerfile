@@ -1,16 +1,25 @@
-FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS deps
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS tools
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm install --global pnpm@12.16.1 --no-audit --no-fund
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+# An optional named context provides an offline pnpm v11 package cache.
+# Writes to the bind mount are discarded. No package store in runtime layers.
+FROM scratch AS packages
+FROM tools AS deps
+RUN --mount=from=packages,target=/store,rw \
+    if test -f /store/v11/index.db; then offline=--offline; fi; \
+    XDG_CACHE_HOME=/store/cache pnpm install --store-dir=/store --frozen-lockfile ${offline:-}
+
 
 FROM deps AS build
 COPY . .
-RUN pnpm build && rm -rf .next/cache .next/diagnostics
+RUN node node_modules/next/dist/bin/next build && rm -rf .next/cache .next/diagnostics
 
-FROM deps AS production
-RUN CI=true pnpm install --offline --prod --frozen-lockfile
+FROM tools AS production
+RUN --mount=from=packages,target=/store,rw \
+    if test -f /store/v11/index.db; then offline=--offline; fi; \
+    XDG_CACHE_HOME=/store/cache pnpm install --store-dir=/store --prod --frozen-lockfile ${offline:-}
 
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 WORKDIR /app

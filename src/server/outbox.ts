@@ -22,7 +22,7 @@ export async function processRepairTask(beforeDelivery?: () => void, boundCase?:
   if (!task) return false;
   const caseId = task.case_id;
   const scope = { schoolId,caseId,expectedVersion: task.version };
-  const assessment = await verifyWithAgent(caseId,task.kind === "deliver_notice",task.attempts).catch(() => null);
+  const assessment = getConfig().PAYMENTS_MODE!=="fixture"?null:await verifyWithAgent(caseId,task.kind === "deliver_notice",task.attempts).catch(() => null);
   const result = assessment?.result;
   return transaction(async client => {
     const held = await client.query("SELECT version FROM cases WHERE school_id=$1 AND id=$2 FOR UPDATE", [schoolId,caseId]);

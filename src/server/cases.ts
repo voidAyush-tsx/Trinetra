@@ -155,6 +155,10 @@ export async function decideCase(scope: Scope, session: Session | null,
       restricted, previousGrant, probe, firstWaitAt: row.firstWaitAt?.getTime() ?? null,
       identity: mismatch ? "mismatch" : active ? "verified" : "missing", evidence,
     });
+    // A missing effective policy can stop evaluation before the evidence is cited.
+    // Keep the scoped source errors available to staff on that hold.
+    if (decision.kind==="HOLD" && typeof evidence==="object" && !decision.evidenceRefs.length)
+      decision.evidenceRefs.push(evidence.evidenceId);
     // A changed restriction between READY and the final write must not
     // downgrade an invalidated review to an unattended repair on replay.
     if (decision.reason === "JOB_FAILED" && (await client.query(`SELECT 1 FROM proposals p

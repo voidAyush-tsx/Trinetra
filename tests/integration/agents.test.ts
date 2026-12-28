@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import { expect, it, vi } from "vitest";
 import * as provider from "../../src/agents/provider";
 import * as config from "../../src/server/config";
@@ -108,4 +109,23 @@ it("keeps a stricter financial hold even when the model proposes a known job fai
     { ...(r.simulation as object),diagnosis:"JOB_FAILED",suggestedNext:"POLICY" } : r.simulation);
   expect((await decide()).decision).toMatchObject({ kind:"HOLD",reason:"REFUND_PENDING",team:"billing" });
   expect(await state()).toMatchObject({ state:"handoff",grants:0,operations:0,sent:0 });
+});
+
+it("restricts live-mode spending to the bound synthetic learner and aggregates safe usage",async()=>{
+  const {caseRun}=await import("../../src/server/agent-controller");
+  const {activity}=await import("../../src/server/activity");
+  const {intake,intakeContext}=await import("../../src/agents/intake");
+  const mock=mockModel(async r=>{
+    r.usage?.(10,4);
+    return r.simulation;
+  });
+  const outside=await caseRun(randomUUID());
+  await intake(outside,intakeContext("locked",true,["C1"]));
+  expect(outside.review).toBe(true);
+  expect(mock.respond).not.toHaveBeenCalled();
+  const result=await decide();
+  expect(result.state).toBe("READY");
+  const view=await activity(await login(2),a.caseId,100);
+  expect(view.usage).toMatchObject({calls:3,tokens:42,elapsed:expect.any(Number)});
+  expect(JSON.stringify(view)).not.toMatch(/pay-88|learner-17|order-88|@/);
 });

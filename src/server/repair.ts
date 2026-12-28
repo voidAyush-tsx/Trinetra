@@ -67,7 +67,15 @@ export async function repair(input: Command, afterCommit?: () => void): Promise<
   const { caseId, expectedVersion, proposalRef } = command.parse(input);
   const scope = { schoolId: lessonOne.schoolId, caseId, expectedVersion };
   const keys = [scope.schoolId,caseId];
-  if (getConfig().PAYMENTS_MODE !== "fixture") throw Error("Manual review required");
+  if (getConfig().PAYMENTS_MODE !== "fixture") {
+    // A READY task may predate the switch to the read-only gateway.
+    return transaction(async client=>{
+      const row=await lock(client,scope);
+      if(row.state!=="READY") throw Error("Case version conflict");
+      await save(client,scope,row,{type:"HANDOFF",team:"billing",reason:"RISK_UNAVAILABLE"},getClock().now());
+      return {kind:"handoff"};
+    });
+  }
   const session = await subjectFor(caseId);
   let lost=false;
   async function attempt(pass: "initial" | "retry" | "reconcile"): Promise<Result> {

@@ -1,6 +1,7 @@
 import "server-only";
 import { verifier, type Proof } from "../agents/verifier";
 import { caseRun } from "./agent-controller";
+import {getConfig} from "./config";
 import { getClock } from "./clock";
 import { readInvestigation } from "./investigate";
 import { currentPolicy } from "./queries";
@@ -13,6 +14,7 @@ import { fixtureControls, subjectFor } from "./repair";
 // The verifier owns no command connection. Both reads require the same
 // committed learner identity used by the actual protected lesson.
 export async function verify(caseId: string, delivery = false) {
+  if(getConfig().PAYMENTS_MODE!=="fixture") return null;
   const subject = await subjectFor(caseId);
   if (!subject) return null;
   return transaction(async client => {

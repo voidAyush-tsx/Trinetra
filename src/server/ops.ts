@@ -76,7 +76,7 @@ export async function staffCase(s:Session,id:string) {
     lastSafeMessage:c.state==="closed" && c.delivered?success:progress,
     handoff:c.state==="handoff"?{
       queue:c.handoff_team ?? "support",failedChecks:[String(c.reason)],
-      nextAction:c.monitor_only?"Review the captured payment and missing enrolment. Ask the learner to sign in and report the issue for a fresh check.":nextAction(c.handoff_team,c.reason,c.active),
+      nextAction:c.monitor_only && c.handoff_team!=="billing"?"Review the captured payment and missing enrolment. Ask the learner to sign in and report the issue for a fresh check.":nextAction(c.handoff_team,c.reason,c.active),
     }:null,
     review:last && {...last,canDecide:c.state==="awaiting_approval" && last.expectedVersion===c.version
       && last.status==="pending" && !c.active},

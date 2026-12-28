@@ -6,6 +6,7 @@ import { registry, type Role } from "./registry";
 type Request = { role: Role; input: object; schema: z.ZodType; simulation: unknown; usage?:(input:number,output:number)=>void };
 export interface ModelPort {
   mode: "simulation" | "openai";
+  disabled?:boolean;
   respond(request: Request): Promise<unknown>;
 }
 export const simulation: ModelPort = {
@@ -39,7 +40,7 @@ type Audit = {
   prompt: string; phase: "INTAKE" | "PLAN" | "ASSESS"; durationMs: number;
   mode: "simulation" | "openai" | "fallback_simulation"; attempts: number;
   inputTokens?:number; outputTokens?:number;
-  issue?: "UNAUTHORIZED" | "RATE_LIMIT" | "BUDGET" | "UNAVAILABLE" | "INVALID_SCHEMA" | "MISMATCH";
+  issue?: "OUTSIDE_PILOT" | "UNAUTHORIZED" | "RATE_LIMIT" | "BUDGET" | "UNAVAILABLE" | "INVALID_SCHEMA" | "MISMATCH";
 };
 
 // Only validated, corroborated answers leave this boundary. Rejected model
@@ -69,7 +70,7 @@ export class AgentRun {
       }
       for (let i = 0; i < 2; i++) {
         if (this.port.mode === "openai" && !await this.reserve()) {
-          record.issue = "BUDGET";
+          record.issue = this.port.disabled ? "OUTSIDE_PILOT" : "BUDGET";
           break;
         }
         record.attempts++;

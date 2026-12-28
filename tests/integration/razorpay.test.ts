@@ -130,3 +130,13 @@ it.each(["401","429","malformed","timeout","account"])("shows safe staff diagnos
   expect(JSON.stringify(view)).not.toContain("private");
   expect(transport).toHaveBeenCalledTimes(fault==="timeout"?2:1);
 });
+
+it("hands off a previously ready fixture case when the gateway changes",async()=>{
+  const {repair,fixtureControls}=await import("../../src/server/repair");
+  const decision=await decideCase({schoolId:a.schoolId,caseId:a.caseId,expectedVersion:1},learner,{},fixtureControls);
+  expect(decision.state).toBe("READY");
+  const {transport}=gateway();
+  expect(await repair({caseId:a.caseId,expectedVersion:decision.version})).toEqual({kind:"handoff"});
+  expect((await counts()).grants).toBe(0);
+  expect(transport).not.toHaveBeenCalled();
+});

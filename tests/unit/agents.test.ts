@@ -95,3 +95,27 @@ it("parses a structured Responses message through the pinned SDK with an in-memo
   expect(run.review).toBe(false);
   expect(run.audit[0].attempts).toBe(1);
 });
+
+it("aggregates structured response usage across a schema retry without retaining rejected tool arguments",async()=>{
+  const client=new OpenAI({apiKey:"unused",fetch:async()=>{throw Error("No network");}});
+  const parse=vi.spyOn(client.responses,"parse");
+  const result=(output:unknown)=>({status:"completed",output_parsed:output,
+    usage:{input_tokens:20,output_tokens:6}} as Awaited<ReturnType<typeof client.responses.parse>>);
+  parse.mockResolvedValueOnce(result({...request,tool:"grant"})).mockResolvedValueOnce(result(request));
+  const run=new AgentRun(responses(client,"gpt-5-mini"),async()=>true);
+  expect((await intake(run,ticket)).output).toEqual(request);
+  expect(run.audit[0]).toMatchObject({attempts:2,inputTokens:40,outputTokens:12,mode:"openai"});
+  expect(JSON.stringify(run.audit)).not.toContain("grant");
+});
+
+it("stops calling the provider on rate limit and marks safe reads for review",async()=>{
+  const client=new OpenAI({apiKey:"unused",fetch:async()=>new Response("private",{status:429})});
+  const parse=vi.spyOn(client.responses,"parse");
+  const run=new AgentRun(responses(client,"gpt-5-mini"),async()=>true);
+  await intake(run,ticket);
+  await intake(run,ticket);
+  expect(parse).toHaveBeenCalledTimes(1);
+  expect(run.review).toBe(true);
+  expect(run.audit[0]).toMatchObject({issue:"RATE_LIMIT",mode:"fallback_simulation"});
+  expect(JSON.stringify(run.audit)).not.toContain("private");
+});

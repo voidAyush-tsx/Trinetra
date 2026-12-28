@@ -19,7 +19,7 @@ export async function caseRun(caseId: string) {
   const eligible=await query(`SELECT 1 FROM cases c JOIN accounts a ON a.school_id=c.school_id AND a.id=c.learner_id
     WHERE c.school_id=$1 AND c.id=$2 AND c.learner_id=$3 AND NOT c.monitor_only
       AND a.role='learner' AND a.ref=$4`,[pilot.schoolId,caseId,pilot.primary.learnerId,pilot.primary.learner]);
-  if(!eligible.rowCount) return new AgentRun({mode:"openai",async respond(){throw Error("Outside pilot");}});
+  if(!eligible.rowCount) return new AgentRun({mode:"openai",disabled:true,async respond(){throw Error("Outside pilot");}});
   const port = await openAI(config.OPENAI_API_KEY!,config.LLM_MODEL).catch(() => ({
     mode: "openai" as const, async respond() { throw Error("Provider unavailable"); },
   }));

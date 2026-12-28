@@ -10,11 +10,14 @@ export function getPool() {
     const config = getConfig();
     const pool = new Pool({
       connectionString: config.APP_ENV === "test" ? config.TEST_DATABASE_URL : config.DATABASE_URL,
+      ...(config.APP_ENV==="staging" ? {
+        ssl:{rejectUnauthorized:true}, statement_timeout:10000, lock_timeout:3000,
+      } : {}),
       max: 5,
       connectionTimeoutMillis: 900,
       idleTimeoutMillis: 10_000,
     });
-    pool.on("error", () => console.error("Database connection lost"));
+    pool.on("error", () => console.log(JSON.stringify({severity:"ERROR",code:"DATABASE_LOST"})));
     runtime.trinetraPool = pool;
   }
   return runtime.trinetraPool;
@@ -55,7 +58,14 @@ export async function checkDatabase(): Promise<boolean> {
   try {
     client = await getPool().connect();
     if (deadline.aborted) return false;
-    const check = client.query("SELECT 1").then(() => true);
+    const check = getConfig().APP_ENV==="staging"
+      ? client.query(`SELECT 1 WHERE
+          (SELECT jsonb_agg(jsonb_build_object('version',version,'filename',filename,'checksum',checksum)
+            ORDER BY version) FROM schema_migrations)=$1::jsonb
+          AND (SELECT array_agg(v ORDER BY v) FROM checkpoint_migrations)=ARRAY[0,1,2,3,4,5]`,
+          [JSON.stringify(await (await import("./migrations")).stagingHistory())]).then(r=>r.rowCount===1)
+      : client.query("SELECT 1").then(()=>true);
+    if (deadline.aborted) return false;
     const timeout = new Promise<false>(resolve => {
       deadline.addEventListener("abort", () => resolve(false), { once: true });
     });

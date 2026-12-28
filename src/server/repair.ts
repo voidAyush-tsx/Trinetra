@@ -48,7 +48,7 @@ export async function lockSources(client: PoolClient, scope: Scope, lineId: stri
     JOIN cases c ON c.school_id=s.id AND c.id=$2
     LEFT JOIN incidents i ON i.school_id=c.school_id AND i.id=c.incident_id AND i.closed_at IS NULL
     WHERE s.id=$1`, [scope.schoolId,scope.caseId,line.course_id]);
-  return { key, existing, op, paused: settings.paused as boolean, restricted: (settings.restricted || line.requires_review) as boolean };
+  return { key, existing, op, paused: getConfig().REPAIRS_PAUSED || (settings.paused as boolean), restricted: (settings.restricted || line.requires_review) as boolean };
 }
 
 export function reread(client: PoolClient, session: Session | null, caseId: string) {

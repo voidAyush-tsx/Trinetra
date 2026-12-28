@@ -1,5 +1,5 @@
 import "server-only";
-import { getConfig } from "./config";
+import { getConfig, hosted } from "./config";
 
 const localAddresses = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
 
@@ -17,8 +17,7 @@ export function localRequest(headers: Headers, origin: string) {
 }
 
 export function demoEnabled(headers: Headers) {
-  if (process.env.NODE_ENV !== "development" || process.env.VERCEL || process.env.NETLIFY ||
-      process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.FLY_APP_NAME) return false;
+  if (process.env.NODE_ENV !== "development" || hosted(process.env) || process.env.APP_ENV==="staging") return false;
   const env = getConfig();
   // Test mode is the local, fixed-clock launcher. Production builds always fail closed.
   return env.ENABLE_DEMO_SIGN_IN && (env.APP_ENV === "local" || env.CLOCK_MODE === "fixture")

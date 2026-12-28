@@ -12,15 +12,23 @@ const databaseUrl = z.string().refine((value) => {
     && !/(^|[_-])(prod(uction)?|live)([_-]|$)/i.test(url.pathname.slice(1));
 });
 
+const stagingDb = z.string().refine(value => {
+  const u=URL.parse(value);
+  return u && ["postgresql:","postgres:"].includes(u.protocol) && u.username && u.password &&
+    !u.search && !u.hash && u.pathname==="/trinetra_staging" &&
+    /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.internal$/i.test(u.hostname);
+});
+export function hosted(env:Record<string,string|undefined>) {
+  return ["K_SERVICE","CLOUD_RUN_JOB","K_REVISION","VERCEL","NETLIFY","RENDER","RAILWAY_ENVIRONMENT","FLY_APP_NAME"]
+    .some(key=>!!env[key]);
+}
+
 const fields = {
-  APP_ENV: z.enum(["local", "test"]).default("local"),
-  APP_ORIGIN: z.string().refine((value) => {
-    const url = URL.parse(value);
-    return url && loopback.includes(url.hostname) && url.origin === value
-      && ["http:", "https:"].includes(url.protocol);
-  }),
-  DATABASE_URL: databaseUrl,
-  TEST_DATABASE_URL: databaseUrl,
+  APP_ENV: z.enum(["local", "test", "staging"]).default("local"),
+  APP_ORIGIN: z.string(),
+  DATABASE_URL: z.string(),
+  TEST_DATABASE_URL: z.string().default(""),
+  REPAIRS_PAUSED: z.enum(["true","false"]).default("false").transform(v=>v==="true"),
   SESSION_SECRET: z.string().trim().min(32),
   PAYMENTS_MODE: z.enum(["fixture", "razorpay_test"]).default("fixture"),
   MODEL_MODE: z.enum(["fixture", "openai"]).default("fixture"),
@@ -44,6 +52,23 @@ const schema = z.strictObject(fields).superRefine((env, ctx) => {
 
   if (env.CLOCK_MODE === "fixture" && (env.APP_ENV !== "test" ||
       env.PAYMENTS_MODE !== "fixture" || env.MODEL_MODE !== "fixture")) invalid("CLOCK_MODE");
+  const origin=URL.parse(env.APP_ORIGIN);
+  if (env.APP_ENV==="staging") {
+    if (!origin || origin.origin!==env.APP_ORIGIN || origin.protocol!=="https:" ||
+        loopback.includes(origin.hostname)) invalid("APP_ORIGIN");
+    if (!stagingDb.safeParse(env.DATABASE_URL).success) invalid("DATABASE_URL");
+    if (env.TEST_DATABASE_URL) invalid("TEST_DATABASE_URL");
+    if (env.ENABLE_DEMO_SIGN_IN) invalid("ENABLE_DEMO_SIGN_IN");
+    if (env.ENABLE_DEMO_CONTROLS) invalid("ENABLE_DEMO_CONTROLS");
+    if (env.MODEL_MODE!=="fixture" || env.OPENAI_API_KEY) invalid("MODEL_MODE");
+    if (env.PAYMENTS_MODE!=="fixture" || Object.entries(env).some(([k,v])=>k.startsWith("RAZORPAY_") && v))
+      invalid("PAYMENTS_MODE");
+    return;
+  }
+  if (!origin || !loopback.includes(origin.hostname) || origin.origin!==env.APP_ORIGIN ||
+      !["http:","https:"].includes(origin.protocol)) invalid("APP_ORIGIN");
+  if (!databaseUrl.safeParse(env.DATABASE_URL).success) invalid("DATABASE_URL");
+  if (!databaseUrl.safeParse(env.TEST_DATABASE_URL).success) invalid("TEST_DATABASE_URL");
   const dev = URL.parse(env.DATABASE_URL);
   const test = URL.parse(env.TEST_DATABASE_URL);
   if (dev && test && dev.pathname === test.pathname) invalid("TEST_DATABASE_URL");
@@ -61,13 +86,18 @@ const schema = z.strictObject(fields).superRefine((env, ctx) => {
 
 export function parseConfig(source: Record<string, string | undefined>) {
   // Only read application settings. Report field names without their values.
+  if (hosted(source) && source.APP_ENV!=="staging") throw Error("Invalid configuration: APP_ENV");
+  if (source.APP_ENV==="staging" && (source.PGOPTIONS || source.NODE_TLS_REJECT_UNAUTHORIZED==="0" ||
+      source.LANGCHAIN_TRACING_V2==="true" || source.LANGSMITH_TRACING==="true" ||
+      source.LANGSMITH_API_KEY || source.LANGCHAIN_API_KEY))
+    throw Error("Invalid configuration: staging overrides");
   const selected = Object.fromEntries(Object.keys(fields).map(key => [key, source[key]]));
   const result = schema.safeParse(selected);
   if (!result.success) {
     const keys = result.error.issues.map(issue => issue.path[0]);
     throw new Error(`Invalid configuration: ${[...new Set(keys)].join(", ")}`);
   }
-  return Object.freeze(result.data);
+  return Object.freeze({...result.data, REPAIRS_PAUSED:result.data.APP_ENV==="staging" || result.data.REPAIRS_PAUSED});
 }
 
 const runtime = globalThis as typeof globalThis & { trinetraConfig?: ReturnType<typeof parseConfig> };

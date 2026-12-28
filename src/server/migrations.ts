@@ -6,10 +6,10 @@ import { transaction } from "./db";
 
 type Applied = { version: number; filename: string; checksum: string };
 
-export async function migrate(run = transaction, directory = "db/migrations") {
+async function manifest(directory:string) {
   const files = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
   if (!files.length) throw new Error("No migrations found");
-  const migrations = await Promise.all(files.map(async (filename, i) => {
+  return Promise.all(files.map(async (filename, i) => {
     if (!/^\d{3}_[a-z0-9_]+\.sql$/.test(filename) || Number(filename.slice(0, 3)) !== i + 1) {
       throw new Error("Migration numbers must be consecutive from 001");
     }
@@ -18,6 +18,10 @@ export async function migrate(run = transaction, directory = "db/migrations") {
     return { version: i + 1, filename, checksum, sql };
   }));
 
+}
+
+export async function migrate(run = transaction, directory = "db/migrations") {
+  const migrations=await manifest(directory);
   const applied: string[] = [];
   while (true) {
     const next = await run(async client => {
@@ -48,4 +52,10 @@ export async function migrate(run = transaction, directory = "db/migrations") {
     if (!next) return applied;
     applied.push(next);
   }
+}
+
+// LangGraph checkpoint-postgres 1.2.0 has migrations 0 through 5.
+// A staging runtime may read migration ledgers but never initialize them.
+export async function stagingHistory() {
+  return (await manifest("db/migrations")).map(({version,filename,checksum})=>({version,filename,checksum}));
 }

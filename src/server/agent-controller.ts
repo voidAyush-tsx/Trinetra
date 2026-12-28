@@ -72,7 +72,7 @@ export function investigationSteps(...args: Parameters<typeof startIntake>) {
       const { output } = await investigator(run,tools,read);
       const selection = ticket && read.kind === "select_order" ? await intake(run,
         intakeContext(ticket.report,true,["C1"],true)) : first;
-      return { read, agents: { intake:selection, investigation:ticket ? { tools,output } : null,
+      return { read, agents: { paymentMode:getConfig().PAYMENTS_MODE, intake:selection, investigation:ticket ? { tools,output } : null,
         audit:run.audit, review:run.review || selection.output.next !== "INVESTIGATE" } };
     },
   };

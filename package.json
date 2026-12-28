@@ -14,6 +14,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run tests/unit",
     "test:acceptance": "vitest run tests/acceptance",
+    "check:offline": "python3 scripts/offline-check.py",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm test:acceptance && pnpm test:e2e && pnpm build",
     "test:integration": "vitest run tests/integration --maxWorkers=3",
     "test:e2e": "node --conditions=react-server --import tsx tests/e2e/run.ts",

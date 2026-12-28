@@ -41,12 +41,13 @@ const reasons:Record<string,string>={
   MISSING_DATA:"Required records unavailable", DENIED:"Lesson permission denied",
 };
 
-type EventRow={testStatus:string|null;refunded:boolean|null;sequence:number;kind:string;at:Date;reason:string|null;source:string|null;fallback:boolean};
+type EventRow={testRead:boolean;testStatus:string|null;refunded:boolean|null;sequence:number;kind:string;at:Date;reason:string|null;source:string|null;fallback:boolean};
 export async function activity(s:Session,id:string,sequence:number) {
   if (s.role==="learner") throw Error("Staff only");
   const keys=[s.schoolId,id];
   const {rows}=await query<EventRow>(`SELECT e.sequence,e.kind,e.occurred_at AS at,
     e.details->'agents'->'audit' @> '[{"mode":"fallback_simulation"}]' AS fallback,
+    (e.kind='test_payment_read' OR e.details->'agents'->>'paymentMode'='razorpay_test') AS "testRead",
     coalesce(e.details->>'status',v.value->'capture'->>'status') AS "testStatus",
     coalesce((e.details->>'refunded')::boolean,(v.value->'capture'->>'amountRefunded')::int>0) AS refunded,
     coalesce((SELECT f->>'reason' FROM jsonb_array_elements(v.value->'sources') f
@@ -81,14 +82,21 @@ export async function activity(s:Session,id:string,sequence:number) {
     LEFT JOIN inbox_messages m ON m.school_id=c.school_id AND m.case_id=c.id AND m.learner_id=c.learner_id
       AND m.purpose='repair' AND m.delivered_at IS NOT NULL
     WHERE c.school_id=$1 AND c.id=$2 ORDER BY p.captured DESC LIMIT 1`,[...keys,lessonOne.lessonId,getClock().now()]);
-  const test=rows.findLast(e=>e.kind==="test_payment_read" || e.kind==="decided");
+  const test=rows.findLast(e=>e.testRead);
   const label=test?.testStatus && ["captured","authorized","created","failed","refunded"].includes(test.testStatus)
     ?test.testStatus:"unconfirmed";
-  const payment=getConfig().PAYMENTS_MODE==="razorpay_test"?
+  const payment=test || getConfig().PAYMENTS_MODE==="razorpay_test"?
     "Test · read-only · "+(test?.refunded?"refund recorded":label):
     r.conflicting?"Multiple captures":r.disputed?"Disputed":r.amount_refunded>0?"Refund recorded":r.refund_pending?"Refund pending":
     ["captured","authorized","created","failed","refunded"].includes(r.status)?r.status:"Unconfirmed";
-  return {events,receipt:[
+  const {rows:[usage]}=await query<{calls:number;tokens:number|null;elapsed:number;issues:string[]|null}>(`
+    SELECT coalesce(sum((a->>'attempts')::int),0)::int calls,
+      sum((a->>'inputTokens')::int+(a->>'outputTokens')::int)::int tokens,
+      coalesce(sum((a->>'durationMs')::int),0)::int elapsed,
+      array_agg(DISTINCT a->>'issue') FILTER (WHERE a ? 'issue') issues
+    FROM case_events e CROSS JOIN LATERAL jsonb_array_elements(e.details->'agents'->'audit') a
+    WHERE e.school_id=$1 AND e.case_id=$2 AND e.sequence<=$3 AND a->>'mode'<>'simulation'`,[...keys,sequence]);
+  return {events,usage,receipt:[
     ["Payment",payment],["Grant",r.grant_id?"grant-••"+r.grant_id.slice(-8):"None recorded"],
     ["Enrolment read-back",r.exact?"Original term active":"Not confirmed"],
     ["Last lesson proof",r.permission==="ALLOWED"?"Allowed":"Not verified"],

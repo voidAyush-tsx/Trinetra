@@ -13,7 +13,7 @@ export default async function CasePage({params}:PageProps<"/ops/cases/[id]">) {
   const c=s && await staffCase(s,id);
   if (!c) notFound();
   const {review:r,handoff:h}=c;
-  const {events,receipt}=await activity(s,id,c.sequence);
+  const {events,receipt,usage}=await activity(s,id,c.sequence);
   const next:Record<string,string>={
     AWAITING_APPROVAL:r?.status==="approved"?"Wait for the worker to recheck the decision.":"A manager must check the proposal.",
     NEEDS_IDENTITY:"Confirm the learner’s signed-in account.", WAITING_PAYMENT:"Wait for the scheduled payment check.",
@@ -70,6 +70,11 @@ export default async function CasePage({params}:PageProps<"/ops/cases/[id]">) {
           <p className="mt-2 text-xs text-slate-600">Case updated {localTime(c.updatedAt)}</p>
         </article>
         <article className="surface">
+          {(usage.calls>0 || usage.issues) && <div className="mb-6">
+            <h2 className="font-bold">Model activity</h2>
+            <p>{usage.calls} requests · {usage.elapsed} ms · {usage.tokens??"No"} reported tokens</p>
+            {usage.issues && <p>Fallback simulation · {usage.issues.join(", ").replaceAll("_"," ").toLowerCase()}</p>}
+          </div>}
           <h2 className="font-bold">Next action</h2>
           <p className="mt-2">{h?.nextAction??next[c.state]??"Wait for the workflow to finish its checks."}</p>
           <h2 className="mt-6 font-bold">Last safe message</h2>

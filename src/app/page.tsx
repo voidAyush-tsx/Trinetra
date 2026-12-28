@@ -1,51 +1,207 @@
 import Link from "next/link";
+import { headers } from "next/headers";
+import {
+  ArrowRight,
+  BookOpen,
+  Briefcase,
+  CheckCircle2,
+  Inbox,
+  LifeBuoy,
+  SearchCheck,
+  ShieldCheck,
+} from "lucide-react";
+import { viewer } from "@/server/auth-request";
+import { demoEnabled } from "@/server/local";
 
-const workspaces = [
+const signedOutWorkspaces = [
   {
-    href: "/learn", name: "Learn", description: "Courses and lessons",
-    color: "bg-teal-50 text-teal-800",
-    icon: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+    href: "/learn",
+    name: "Learn",
+    description: "Open your enrolled courses, check lesson availability, and review order dates.",
+    icon: BookOpen,
   },
   {
-    href: "/support", name: "Support", description: "Help requests and replies",
-    color: "bg-teal-50 text-teal-800",
-    icon: "M20 14a4 4 0 0 1-4 4h-6l-6 4V7a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4zM8.5 9h7m-7 4h4",
+    href: "/support",
+    name: "Support",
+    description: "Report missing lesson access and follow verified checks in real time.",
+    icon: LifeBuoy,
   },
   {
-    href: "/ops", name: "Operations", description: "Case review and diagnostics",
-    color: "bg-teal-50 text-teal-800",
-    icon: "M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z",
+    href: "/ops",
+    name: "Operations",
+    description: "Investigate access cases, inspect repair receipts, and review manager approvals.",
+    icon: Briefcase,
   },
 ];
 
-export default function Home() {
+const pillars = [
+  {
+    icon: SearchCheck,
+    title: "Understand the break",
+    text: "Bind every report to verified school, order, and payment records.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Resolve safely",
+    text: "Apply policy-authorized repairs once, or pause for manager review.",
+  },
+  {
+    icon: CheckCircle2,
+    title: "Independently verify",
+    text: "Confirm the learner can actually open Lesson 1 before closing.",
+  },
+];
+
+export default async function Home() {
+  const account = await viewer();
+  const showDemo = demoEnabled(await headers());
+
+  const learnerDestinations = [
+    {
+      href: "/learn",
+      name: "My courses",
+      description: "Open SQL Basics and check Lesson 1 availability.",
+      icon: BookOpen,
+      primary: true,
+    },
+    {
+      href: "/support",
+      name: "Support",
+      description: "Report missing access or follow an existing request.",
+      icon: LifeBuoy,
+      primary: false,
+    },
+    {
+      href: "/inbox",
+      name: "Support inbox",
+      description: "Read confirmed updates and direct lesson links.",
+      icon: Inbox,
+      primary: false,
+    },
+  ];
+
+  const staffDestinations = [
+    {
+      href: "/ops",
+      name: "School cases",
+      description: "Triage open cases, inspect evidence timelines, and review handoffs.",
+      icon: Briefcase,
+      primary: true,
+    },
+    ...(account?.role === "manager"
+      ? [
+          {
+            href: "/ops/approvals",
+            name: "Review queue",
+            description: "Approve or decline restricted grant proposals before expiry.",
+            icon: ShieldCheck,
+            primary: false,
+          },
+        ]
+      : []),
+  ];
+
+  const cards = !account
+    ? signedOutWorkspaces.map(w => ({ ...w, primary: false }))
+    : account.role === "learner"
+      ? learnerDestinations
+      : staffDestinations;
+
   return (
-    <>
-      <div className="banner rounded-3xl px-7 py-10 sm:px-12 sm:py-14">
-        <div className="md:w-[54%]">
-          <p className="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-teal-800">School portal</p>
-          <h1 className="title">Welcome to Trinetra</h1>
-          <p className="mt-4 max-w-md text-base leading-7 text-slate-700 sm:text-lg">
-            Open your courses, get help with lesson access or review cases for your school.
+    <div className="space-y-8">
+      <section className="banner rounded-2xl border border-teal-200/80 px-6 py-8 sm:px-10 sm:py-12">
+        <div className="md:max-w-[58%]">
+          <p className="eyebrow">
+            {account
+              ? `Signed in as ${account.label}`
+              : "School portal · Verified access recovery"}
           </p>
+          <h1 className="mt-3 text-3xl font-bold tracking-tight text-teal-950 sm:text-4xl">
+            Welcome to Trinetra
+          </h1>
+          <p className="mt-3 max-w-lg text-base leading-7 text-slate-700">
+            {account?.role === "learner"
+              ? "Open your courses, check Lesson 1 availability, or follow a support request."
+              : account
+                ? "Investigate learner access issues with correlated evidence, policy checks, and verified receipts."
+                : "Open your courses, get help with lesson access, or review cases for your school."}
+          </p>
+
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            {account ? (
+              <Link
+                href={account.role === "learner" ? "/learn" : "/ops"}
+                className="action"
+              >
+                <span>{account.role === "learner" ? "Go to my courses" : "Open case queue"}</span>
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            ) : (
+              showDemo && (
+                <Link href="/demo" prefetch={false} className="action">
+                  <span>Open local demo sign-in</span>
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              )
+            )}
+            {account?.role === "manager" && (
+              <Link href="/ops/approvals" className="action-secondary">
+                <span>Review approvals</span>
+              </Link>
+            )}
+          </div>
         </div>
-      </div>
-      <nav aria-label="Workspaces" className="mt-8 grid gap-6 md:grid-cols-3">
-        {workspaces.map(({ href, name, description, color, icon }) => (
-          <Link key={href} href={href} className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:p-6 transition hover:border-teal-500 hover:shadow-md lg:p-8">
-            <div className="mb-3 flex items-center justify-between md:mb-6">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" className={`size-12 rounded-xl p-3 ${color}`}>
-                <path d={icon}/>
-              </svg>
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6 text-slate-500 group-hover:text-teal-800" fill="none" stroke="currentColor" strokeWidth="1.75">
-                <path d="M3 12h17m-7-7 7 7-7 7"/>
-              </svg>
+      </section>
+
+      <nav
+        aria-label="Workspaces"
+        className={`grid gap-4 sm:gap-5 ${
+          cards.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3"
+        }`}
+      >
+        {cards.map(({ href, name, description, icon: Icon, primary }) => (
+          <Link
+            key={href}
+            href={href}
+            className={`group flex flex-col justify-between rounded-xl border bg-white p-5 shadow-[0_1px_2px_rgba(0,51,50,0.04)] transition-all duration-150 hover:border-teal-800 hover:shadow-sm sm:p-6 ${
+              primary ? "border-teal-800/40 ring-1 ring-inset ring-teal-800/10" : "border-slate-200"
+            }`}
+          >
+            <div>
+              <div className="mb-4 flex items-center justify-between">
+                <span className="grid size-11 place-items-center rounded-lg bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200/80">
+                  <Icon className="size-5" aria-hidden="true" />
+                </span>
+                <ArrowRight
+                  className="size-5 text-slate-400 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-teal-800"
+                  aria-hidden="true"
+                />
+              </div>
+              <h2 className="text-lg font-bold tracking-tight text-teal-950">{name}</h2>
+              <p className="mt-1.5 text-sm leading-6 text-slate-600">{description}</p>
             </div>
-            <h2 className="text-2xl font-bold tracking-tight">{name}</h2>
-            <p className="mt-1 text-slate-600">{description}</p>
           </Link>
         ))}
       </nav>
-    </>
+
+      {!account && (
+        <section
+          aria-label="How Trinetra works"
+          className="grid gap-4 rounded-xl border border-slate-200 bg-white/80 p-5 sm:p-6 md:grid-cols-3"
+        >
+          {pillars.map(({ icon: Icon, title, text }) => (
+            <div key={title} className="flex gap-3">
+              <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-ivory-100 text-teal-800">
+                <Icon className="size-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-teal-950">{title}</h2>
+                <p className="mt-1 text-xs leading-5 text-slate-600">{text}</p>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
   );
 }

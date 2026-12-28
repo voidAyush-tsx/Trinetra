@@ -37,7 +37,7 @@ export async function deliver(client: PoolClient, scope: Scope, learner: string,
 export async function inbox(session: Session, reply?: string) {
   if (session.role !== "learner") return [];
   const delivered = await transaction(async client => {
-    const messages = await client.query(`SELECT c.id,c.version,c.state,m.receipt_ref,m.body
+    const messages = await client.query(`SELECT c.id,c.ref,c.version,c.state,m.receipt_ref,m.body,m.delivered_at
       FROM cases c JOIN inbox_messages m ON m.school_id=c.school_id AND m.case_id=c.id AND m.learner_id=c.learner_id
       JOIN sessions s ON s.school_id=c.school_id AND s.account_id=c.learner_id
       WHERE c.school_id=$1 AND c.learner_id=$2 AND s.id=$3 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
@@ -51,7 +51,8 @@ export async function inbox(session: Session, reply?: string) {
       await save(client,scope,row,{ type: "REOPENED" },getClock().now());
       return [];
     }
-    return messages.rows.map(m => ({ caseId:m.id as string, receipt: m.receipt_ref as string,
+    return messages.rows.map(m => ({ caseId:m.id as string, caseRef: m.ref as string, receipt: m.receipt_ref as string,
+      deliveredAt: m.delivered_at as Date,
       body: m.state === "closed" ? m.body as string : progress,
       link: m.state === "closed" ? lessonPath : null }));
   });

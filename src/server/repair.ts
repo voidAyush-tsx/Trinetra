@@ -32,7 +32,7 @@ export async function subjectFor(caseId: string) {
 // negative reads (no new risk flag, override or competing capture). Local only.
 export async function lockSources(client: PoolClient, scope: Scope, lineId: string | null) {
   await client.query("SET LOCAL statement_timeout='1800ms'");
-  const { rows: [line] } = await client.query(`SELECT id,learner_id,course_id,term_start,term_end
+  const { rows: [line] } = await client.query(`SELECT id,learner_id,course_id,term_start,term_end,requires_review
     FROM order_lines WHERE school_id=$1 AND id=$2 FOR UPDATE`, [scope.schoolId,lineId]);
   if (!line || line.course_id !== lessonOne.courseId) throw Error("Unbound repair");
   await client.query(`LOCK TABLE schools,orders,order_lines,payments,risk_flags,courses,lessons,
@@ -48,7 +48,7 @@ export async function lockSources(client: PoolClient, scope: Scope, lineId: stri
     JOIN cases c ON c.school_id=s.id AND c.id=$2
     LEFT JOIN incidents i ON i.school_id=c.school_id AND i.id=c.incident_id AND i.closed_at IS NULL
     WHERE s.id=$1`, [scope.schoolId,scope.caseId,line.course_id]);
-  return { key, existing, op, paused: settings.paused as boolean, restricted: settings.restricted as boolean };
+  return { key, existing, op, paused: settings.paused as boolean, restricted: (settings.restricted || line.requires_review) as boolean };
 }
 
 export function reread(client: PoolClient, session: Session | null, caseId: string) {
@@ -85,8 +85,13 @@ export async function repair(input: Command, afterCommit?: () => void): Promise<
       const row = await lock(client, { ...scope, expectedVersion: version.rows[0]?.version });
       const { key, op, existing, paused, restricted } = await lockSources(client, scope, row.lineId);
       if (op && op.case_id === caseId && op.ready_version === expectedVersion &&
-          op.proposal_id === (proposalRef ?? null) && op.status === "succeeded" && existing?.id === op.enrolment_id)
+          op.proposal_id === (proposalRef ?? null) && op.status === "succeeded" && existing?.id === op.enrolment_id) {
+        if (lost && pass !== "initial") {
+          await client.query(`INSERT INTO case_events(school_id,case_id,kind,occurred_at,details)
+            VALUES ($1,$2,'response_recovered',$3,$4)`, [...keys,getClock().now(),{operationId:op.id}]);
+        }
         return { kind: "committed", operationRef: op.id };
+      }
       if (row.state !== "READY" || row.version !== expectedVersion) throw Error("Case version conflict");
       const at = getClock().now();
       if (op || paused || !session || pass === "reconcile" || (pass === "retry" && row.retryUsed)) {

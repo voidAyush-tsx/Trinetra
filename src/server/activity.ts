@@ -17,6 +17,7 @@ const actions:Record<string,[string,string,string]>={
   review_requested:["Policy service","Proposal","Requested a manager decision"],
   review_decision:["Manager","Approval ledger","Decision recorded"],
   executing:["Repair service","Original order line","Started conditional grant"],
+  response_recovered:["Repair service","Operation and enrolment ledgers","Simulated timeout after commit · fresh read confirmed the same grant and enrolment"],
   verifying:["Repair service","Grant ledger","Grant recorded for independent checks"],
   agent_verification:["Verifier","Payment, enrolment and lesson","Checked repair evidence"],
   notice_pending:["Verifier","Lesson probe","Lesson verified, awaiting delivery"],
@@ -67,6 +68,11 @@ export async function activity(s:Session,id:string,sequence:number) {
       title,reason,fallback:e.fallback};
   });
   const {rows:[r]}=await query(`SELECT o.id AS grant_id,p.status,p.amount_refunded,p.refund_pending,p.disputed,
+    (SELECT count(*) FROM operations x WHERE x.school_id=c.school_id AND x.case_id=c.id AND x.status='succeeded') AS grants,
+    (SELECT count(*) FROM inbox_messages x WHERE x.school_id=c.school_id AND x.case_id=c.id AND x.learner_id=c.learner_id
+      AND x.purpose='repair' AND x.delivered_at IS NOT NULL) AS accepted,
+    EXISTS (SELECT 1 FROM evidence x WHERE x.school_id=c.school_id AND x.case_id=c.id AND x.source='investigation'
+      AND x.value @> '{"reason":"JOB_FAILED","jobs":{"acknowledgement":200,"correlatedFailures":1},"capture":{"captured":true}}') AS matched,
     n.id IS NOT NULL AS exact,m.receipt_ref,
     (SELECT count(*) FROM payments other WHERE other.school_id=c.school_id
       AND other.order_id=l.order_id AND other.captured)>1 AS conflicting,
@@ -96,7 +102,8 @@ export async function activity(s:Session,id:string,sequence:number) {
       array_agg(DISTINCT a->>'issue') FILTER (WHERE a ? 'issue') issues
     FROM case_events e CROSS JOIN LATERAL jsonb_array_elements(e.details->'agents'->'audit') a
     WHERE e.school_id=$1 AND e.case_id=$2 AND e.sequence<=$3 AND a->>'mode'<>'simulation'`,[...keys,sequence]);
-  return {events,usage,receipt:[
+  return {events,usage,matched:r.matched,receipt:[
+    ["Grants / accepted notices",r.grants+" / "+r.accepted],
     ["Payment",payment],["Grant",r.grant_id?"grant-••"+r.grant_id.slice(-8):"None recorded"],
     ["Enrolment read-back",r.exact?"Original term active":"Not confirmed"],
     ["Last lesson proof",r.permission==="ALLOWED"?"Allowed":"Not verified"],

@@ -131,7 +131,7 @@ export async function decideCase(scope: Scope, session: Session | null,
     if (active && read.kind === "collected") {
       const { line, facts, orderCheckedAt } = read;
       const { rows: [match] } = await client.query<{ restricted: boolean; granted: boolean }>(`
-        SELECT c.requires_review AS restricted, EXISTS (
+        SELECT c.requires_review OR l.requires_review AS restricted, EXISTS (
           SELECT 1 FROM cases k JOIN operations o ON o.school_id=k.school_id AND o.case_id=k.id
           WHERE k.school_id=l.school_id AND k.trusted_order_line_id=l.id AND o.status='succeeded'
         ) AS granted FROM order_lines l JOIN courses c ON c.school_id=l.school_id AND c.id=l.course_id

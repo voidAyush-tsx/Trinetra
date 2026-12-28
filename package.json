@@ -25,7 +25,11 @@
     "demo:namespace": "APP_ENV=test CLOCK_MODE=fixture MODEL_MODE=fixture PAYMENTS_MODE=fixture node --conditions=react-server --import tsx scripts/demo-namespace.ts",
     "demo:views": "node --import tsx scripts/demo-views.ts",
     "demo": "ENABLE_DEMO_SIGN_IN=true APP_ENV=test CLOCK_MODE=fixture PAYMENTS_MODE=fixture MODEL_MODE=fixture pnpm run demo:local",
-    "demo:local": "pnpm db:migrate && pnpm db:seed && pnpm dev"
+    "demo:local": "pnpm db:migrate && pnpm db:seed && pnpm dev",
+    "demo:new": "node --conditions=react-server --import tsx scripts/demo.ts new",
+    "demo:start": "node --conditions=react-server --import tsx scripts/demo.ts start",
+    "demo:doctor": "node --conditions=react-server --import tsx scripts/demo.ts doctor",
+    "demo:smoke": "node --conditions=react-server --import tsx scripts/demo.ts smoke"
   },
   "dependencies": {
     "@langchain/core": "1.5.7",

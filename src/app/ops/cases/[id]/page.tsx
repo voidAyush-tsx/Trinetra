@@ -13,7 +13,7 @@ export default async function CasePage({params}:PageProps<"/ops/cases/[id]">) {
   const c=s && await staffCase(s,id);
   if (!c) notFound();
   const {review:r,handoff:h}=c;
-  const {events,receipt,usage}=await activity(s,id,c.sequence);
+  const {events,receipt,usage,matched}=await activity(s,id,c.sequence);
   const next:Record<string,string>={
     AWAITING_APPROVAL:r?.status==="approved"?"Wait for the worker to recheck the decision.":"A manager must check the proposal.",
     NEEDS_IDENTITY:"Confirm the learner’s signed-in account.", WAITING_PAYMENT:"Wait for the scheduled payment check.",
@@ -35,6 +35,12 @@ export default async function CasePage({params}:PageProps<"/ops/cases/[id]">) {
     </aside>}
     <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
       <div className="space-y-6">
+      {matched && <article className="surface">
+        <h2 className="text-xl font-bold">At investigation</h2>
+        <p className="mt-2">Matched capture · Webhook HTTP 200 · Enrolment job failed</p>
+        <p className="mt-2 text-sm">The acknowledgement confirms delivery only. The linked job log confirms failure.</p>
+        <a className="back-link mt-3" href="#proof">View independent lesson check</a>
+      </article>}
       {r && <article className="rounded-2xl border border-teal-100 bg-teal-50/50 p-5">
         <p className="eyebrow">Grant proposal · {r.status}</p>
         <h2 className="my-3 text-xl font-bold">{r.proposal}</h2>
@@ -60,7 +66,7 @@ export default async function CasePage({params}:PageProps<"/ops/cases/[id]">) {
       </article>
       </div>
       <aside className="space-y-6">
-        <article className="rounded-xl border border-teal-800 bg-white p-6">
+        <article id="proof" className="rounded-xl border border-teal-800 bg-white p-6">
           <p className="eyebrow">Policy {c.policy?"v"+c.policy:"unavailable"}</p>
           <h2 className="mt-2 text-xl font-bold">Repair receipt</h2>
           <dl className="facts">

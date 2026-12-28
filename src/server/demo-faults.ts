@@ -46,7 +46,9 @@ export async function startRun(s:Session,input:unknown) {
         await c.query("UPDATE payments SET status='authorized',captured=false,captured_at=NULL WHERE school_id=$1 AND order_id=$2 AND provider_mode='fixture'",[school,order]);
       } else if(scenario==="PARTIAL_REFUND") {
         await c.query("UPDATE payments SET amount_refunded=100 WHERE school_id=$1 AND order_id=$2 AND provider_mode='fixture'",[school,order]);
-      } else if(scenario==="APPROVAL_EXPIRY" || scenario==="REFUND_WHILE_WAITING") {
+      } else if(scenario==="REFUND_WHILE_WAITING") {
+        await c.query("UPDATE order_lines SET requires_review=true WHERE school_id=$1 AND order_id=$2",[school,order]);
+      } else if(scenario==="APPROVAL_EXPIRY") {
         // Unknown cause requires a genuine proposal without changing the shared policy.
         await c.query("UPDATE job_history SET failure_code='unknown' WHERE school_id=$1 AND order_id=$2",[school,order]);
       }

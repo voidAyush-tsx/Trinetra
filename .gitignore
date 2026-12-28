@@ -50,3 +50,6 @@ next-env.d.ts
 # Playwright
 /test-results/
 /playwright-report/
+
+# Private local rehearsal evidence and runtime state
+/.trinetra-demo/

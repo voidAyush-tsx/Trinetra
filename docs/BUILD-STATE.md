@@ -1,5 +1,88 @@
 # TRINETRA build state
 
+**Step 13 · 2026-12-28.** [Provider setup and rollback](PROVIDERS.md)
+covers the four independent mode combinations and official references.
+The default remains fully local. No later step started.
+
+## What changed
+
+- .env.example, src/server/config.ts and src/server/adapters/{razorpay,
+  payments,shared,risk,jobs}.ts bind Test Mode to the configured School A
+  checkout and original line. src/domain/{evidence,policy}.ts and
+  src/server/{investigate,cases,repair,verify,outbox}.ts preserve unknown
+  financial fields and enforce billing review. A pending fixture repair
+  cannot proceed after the switch to Test Mode.
+- db/migrations/010_provider_scope.sql, src/app/api/webhooks/razorpay/route.ts,
+  src/server/monitor.ts and src/worker/main.ts authenticate the raw delivery,
+  deduplicate and durably queue the read. Test and fixture tasks are isolated.
+- src/agents/provider.ts and src/server/agent-controller.ts keep the pinned
+  OpenAI SDK, narrow synthetic scope, strict Responses output, disabled storage
+  and bounded calls. src/server/{activity,ops}.ts and src/app/{layout,
+  demo/page,ops/cases/[id]/page}.tsx label read-only payment checks, display
+  safe errors and aggregate reported model usage, timing and fallback reasons.
+- tests/unit/{agents,config}.test.ts, tests/integration/{agents,persistence,
+  razorpay}.test.ts and vitest.config.mts cover provider contracts with mocks.
+  scripts/offline-check.py and package.json add Linux loopback-only testing.
+  The acceptance run regenerates reports/acceptance.{json,md}.
+
+## Run commands
+
+The temporary Node runtime was missing and the offline npm cache had no
+copy. Restored it outside the repository. Existing installed packages
+include openai 7.82.1. No new application dependency.
+
+```bash
+npm install --no-audit --no-fund --prefix /tmp/trinetra06 node-linux-x64@24.24.0
+export PATH=/tmp/trinetra06/node_modules/.bin:$PATH NEXT_TELEMETRY_DISABLED=1
+docker start trinetra-db-1
+pnpm db:migrate
+APP_ENV=test pnpm db:migrate
+pnpm exec vitest run tests/integration/razorpay.test.ts
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm check:offline
+git diff --check a0c46ab
+git diff --cached --check
+```
+
+The isolated command starts the existing check pipeline after verifying
+that only loopback exists. It relays PostgreSQL over a private Unix socket
+to local port 5433. The host runtime installation and official documentation
+lookups were separate from the isolated checks.
+
+**PASS** Migration 010 applied to both local databases. The final
+`pnpm check:offline` passed lint, typecheck, 111 unit tests, 111 PostgreSQL
+integration tests, 14/14 acceptance cases across 18 variants, eight
+Playwright tests and the production build. The isolated rerun included
+all 12 Razorpay contract tests, mocked SDK structured output, model budget
+and fallback checks. Early diagnostics tests exposed missing evidence
+references when no policy was effective. Fixed the hold projection.
+An earlier offline run loaded the previous command before the queued
+mode-switch change. The complete rerun used the updated code.
+
+**Manual verification performed** Started the production server inside a
+loopback-only namespace, checked health and posted an empty fixture webhook.
+Health returned ok and the webhook returned HTTP 404. Stopped the process.
+Equivalent commands inside the namespace with loopback enabled are below.
+
+```bash
+PAYMENTS_MODE=fixture MODEL_MODE=fixture node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3193
+curl -fsS http://127.0.0.1:3193/api/health
+curl -sS -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:3193/api/webhooks/razorpay
+```
+
+**BLOCKED** No configured controlled checkout IDs, Razorpay credentials or
+OpenAI project key. The smallest repair is to supply the matching values
+privately in the local environment and opt in only to the intended mode
+as described in PROVIDERS.md. No application test used external APIs.
+
+**NOT RUN** Actual Test Mode lookup or webhook delivery, paid model
+inference, account-specific model availability and live pilot operations.
+No public server, tunnel or deployment was created.
+
+## Previous handoff
+
 **Step 12 · 2026-12-27.** Read [the contract](TRINETRA.md) before continuing.
 This handoff covers synthetic acceptance and the pilot protocol only.
 

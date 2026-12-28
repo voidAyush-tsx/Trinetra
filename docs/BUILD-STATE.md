@@ -1,5 +1,43 @@
 # TRINETRA build state
 
+**Step 15 · 2026-12-28.** [Private staging design, approvals, cost model and rollback](../DEPLOYMENT.md). **No cloud resources were created.** No deployment, image publication, IAM change, customer contact, external provider test or financial transaction. Keep all application traffic blocked pending account mapping and isolation review.
+
+## Private image and runtime
+
+- Dockerfile and .dockerignore build a single non-root Node 24.24.0 bookworm-slim image by digest with pnpm 12.16.1. package.json and pnpm-lock.yaml pin OpenTelemetry API 1.9.0 and trace SDK 2.12.2. tsx 4.23.16 is needed at runtime.
+- scripts/{entrypoint.sh,web.mjs,staging.ts,database.ts} separate web, bounded worker and one-off migration. src/server/{config,local,db,migrations,cases,repair}.ts, src/worker/main.ts and src/workflow/checkpoint.ts enforce the hosted boundary, verified TLS, migration history, system time and paused grants. The web listener allows only GET health and readiness. Staging is synthetic and inaccessible to end users.
+- src/server/{telemetry,case-api}.ts, src/app/api/{health,ready}/route.ts and src/workflow/{nodes,tasks}.ts add allowlisted OpenTelemetry spans and JSON stdout. scripts/{staging-smoke,check-secrets}.py and tests/unit/staging.test.ts cover the local package and safety checks.
+
+## Checks
+
+**PASS** with Node 24 selected (temporary local PATH prefix /tmp/trinetra06/node_modules/.bin). Commands from the repository root:
+
+```bash
+export NEXT_TELEMETRY_DISABLED=1
+pnpm install --frozen-lockfile
+pnpm lint
+pnpm typecheck
+pnpm test
+export MODEL_MODE=fixture PAYMENTS_MODE=fixture OPENAI_API_KEY='' RAZORPAY_KEY_ID='' RAZORPAY_KEY_SECRET='' RAZORPAY_WEBHOOK_SECRET=''
+export LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false
+pnpm test:integration
+pnpm test:e2e
+docker build -t trinetra:private-local .
+python3 scripts/staging-smoke.py
+python3 scripts/check-secrets.py --image
+```
+
+- 129 unit, 111 isolated PostgreSQL integration and 8 Playwright tests passed. Existing browser coverage killed the worker after a committed grant and resumed with a single effect. Integration and browser tests preceded the packaging-only tsx dependency move. Lint, typecheck, unit and image checks passed after that fix.
+- A first attempt used cached packages after slow registry transfers. An automatic approval review usage limit temporarily blocked the Docker smoke test. After review became available, the test exposed missing production tsx. Moving the same version into runtime dependencies and rebuilding with the ordinary frozen Docker build fixed startup. Local offline pnpm metadata was missing after the environment restart. The final frozen install refreshed public metadata and passed.
+- Built the Next.js production bundle inside Docker. An isolated internal network and ephemeral PostgreSQL 16 TLS database exercised the configured port 8891. Hosted demo and clock overrides failed startup. Protected and demo routes returned 404. Health returned 200, readiness went 503 before migrations, 200 after migration replay and 503 after DB shutdown. Liveness stayed 200. Two empty drains exited normally. Web SIGTERM exited 0. No sensitive runtime values appeared in the captured logs. The scanner found zero matches in the tracked tree and image output including 580 Next files. This is a bounded check for known values and common patterns.
+- **Manual verification** with `docker image inspect trinetra:private-local --format '{{.Id}} {{.Config.User}} {{.Config.Entrypoint}} {{.Config.Cmd}}'` confirmed local image sha256:9e3212ef12e054178536513ac797f2fbfba9359dfd3c7e30d3e7b72039adb516, user node, /bin/sh scripts/entrypoint.sh and default web command. No temporary smoke containers or test network remained.
+
+**BLOCKED** · No remaining local acceptance blocker. Hosted user access stays intentionally closed.
+
+**NOT RUN** · Hosted deployment, provider calls, separate managed DB roles, live scheduled work, IAM, cloud alerts, backups, retention enforcement, production identity mapping, cost or latency measurement. Smoke used one disposable DB owner. The staged image never granted access. The local browser and integration tests exercised synthetic grants.
+
+---
+
 **Step 14 · 2026-12-28.** [Judge setup and private fallback](README-DEMO.md) · [Three-minute script](DEMO.md).
 
 ## Local rehearsal

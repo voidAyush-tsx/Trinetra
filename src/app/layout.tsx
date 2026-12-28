@@ -1,17 +1,29 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
+import { headers } from "next/headers";
+import { LogOut, Shield, User } from "lucide-react";
 import { getDemoModes } from "@/server/config";
 import { getClock, localTime } from "@/server/clock";
-import { headers } from "next/headers";
 import { viewer } from "@/server/auth-request";
 import { demoEnabled } from "@/server/local";
+import { TrinetraMark } from "@/components/ui/brand";
 import { Navigation } from "./navigation";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Trinetra · Team Avid",
-  description: "A local preview of Trinetra for learners and support teams.",
+  title: {
+    default: "Trinetra · Learner Access & Support",
+    template: "%s · Trinetra",
+  },
+  description:
+    "Intelligent learner-support and verified access recovery for coaching schools — by Team Avid.",
+};
+
+const roleLabel: Record<string, string> = {
+  learner: "Learner",
+  operator: "Operator",
+  manager: "Manager",
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -19,54 +31,118 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const modes = getDemoModes();
   const account = await viewer();
   const showPicker = demoEnabled(await headers());
+  const isStaff = account?.role === "operator" || account?.role === "manager";
+  const showTechnicalModes = !account || isStaff;
   const settings = [
     ...(modes.fixedClock ? [["Demo time", localTime(getClock().now())]] : []),
-    ["Payments", modes.fixturePayments ? "Fixture" : "Razorpay test · read-only"],
-    ["Model", modes.fixtureModel ? "Fixture" : "OpenAI configured"],
+    ...(showTechnicalModes
+      ? [
+          ["Payments", modes.fixturePayments ? "Fixture" : "Razorpay test · read-only"],
+          ["Model", modes.fixtureModel ? "Fixture" : "OpenAI configured"],
+        ]
+      : []),
   ];
 
   return (
     <html lang="en">
-      <body>
-        <header className="bg-teal-950 text-white">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 md:gap-x-10 px-4 py-4 sm:px-8">
-            <Link href="/" className="flex items-center gap-2 text-xl font-bold sm:text-2xl tracking-tight">
-              <svg aria-hidden="true" viewBox="0 0 40 40" className="size-8 sm:size-10" fill="none">
-                <path d="M3 22Q20 1 37 22Q20 43 3 22Z" stroke="#ACEDC6" strokeWidth="3.5"/>
-                <circle cx="20" cy="22" r="6" fill="currentColor"/>
-                <path d="M20 2v5m-9-2 2 4m16-4-2 4" stroke="#ff894a" strokeLinecap="round" strokeWidth="3"/>
-              </svg>
-              Trinetra
+      <body className="flex min-h-dvh flex-col">
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
+        <header className="relative z-40 border-b border-white/10 bg-teal-950 text-white shadow-xs">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6 lg:gap-x-8 lg:px-8">
+            <Link
+              href="/"
+              className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white transition-opacity hover:opacity-90 sm:text-xl"
+            >
+              <TrinetraMark className="size-8 sm:size-9" />
+              <span>Trinetra</span>
             </Link>
-            {account && <Navigation learner={account.role==="learner"} manager={account.role==="manager"}/>}
-            <div className="ml-auto flex flex-wrap items-center gap-4 text-sm">
-              {!account && <span className="hidden text-sm text-teal-100 sm:block">
-                {modes.testEnvironment ? "Test" : "Local"} · Synthetic data
-              </span>}
+
+            {account && (
+              <Navigation
+                learner={account.role === "learner"}
+                manager={account.role === "manager"}
+              />
+            )}
+
+            <div className="ml-auto flex items-center gap-3 text-sm">
+              {!account && (
+                <span className="hidden items-center gap-1.5 rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-teal-100 sm:inline-flex">
+                  <span className="size-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                  {modes.testEnvironment ? "Test" : "Local"} · Synthetic data
+                </span>
+              )}
               {account ? (
-                <form method="post" action="/auth/sign-out" className="flex items-center gap-4 text-sm">
-                  <span className="font-semibold">{account.label}</span>
-                  <input type="hidden" name="csrf" value={account.logoutToken} />
-                  <button className="font-semibold text-teal-100 hover:underline">Sign out</button>
-                </form>
-              ) : showPicker && <Link href="/demo" prefetch={false} className="rounded-lg bg-teal-100 px-4 py-2 font-bold text-teal-950">Demo sign-in</Link>}
+                <div className="flex items-center gap-2.5 sm:gap-3">
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-teal-100">
+                    {isStaff ? (
+                      <Shield className="size-3.5 text-amber-500" aria-hidden="true" />
+                    ) : (
+                      <User className="size-3.5 text-teal-100" aria-hidden="true" />
+                    )}
+                    <span className="hidden text-white/75 sm:inline">{roleLabel[account.role]}</span>
+                    <span className="hidden text-white/40 sm:inline" aria-hidden="true">·</span>
+                    <span className="max-w-[10rem] truncate font-semibold text-white">
+                      {account.label}
+                    </span>
+                  </span>
+                  <form method="post" action="/auth/sign-out">
+                    <input type="hidden" name="csrf" value={account.logoutToken} />
+                    <button
+                      type="submit"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-teal-100 transition-colors hover:bg-white/10 hover:text-white sm:text-sm"
+                    >
+                      <LogOut className="size-3.5" aria-hidden="true" />
+                      <span>Sign out</span>
+                    </button>
+                  </form>
+                </div>
+              ) : (
+                showPicker && (
+                  <Link
+                    href="/demo"
+                    prefetch={false}
+                    className="inline-flex min-h-9 items-center rounded-lg bg-teal-100 px-3.5 py-1.5 text-xs font-bold text-teal-950 transition-colors hover:bg-white sm:px-4 sm:text-sm"
+                  >
+                    Demo sign-in
+                  </Link>
+                )
+              )}
             </div>
           </div>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
+
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:px-6 sm:py-8 lg:px-8 lg:py-10"
+        >
           {children}
-          <footer className="mt-12 flex flex-wrap items-baseline justify-between gap-4 border-t border-slate-200 pt-5 text-sm text-slate-600">
-            <p className="text-xs font-bold uppercase tracking-widest">Support by Team Avid</p>
-            <dl className="flex flex-wrap gap-x-6 gap-y-2">
-              {account && <div><dt className="sr-only">Environment</dt><dd className="font-semibold">Synthetic data</dd></div>}
+        </main>
+
+        <footer className="mt-auto border-t border-slate-200/90 bg-ivory-100/60">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 text-xs text-slate-600 sm:px-6 lg:px-8">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="font-bold uppercase tracking-[0.12em] text-teal-950">
+                Support by Team Avid
+              </p>
+              {account && (
+                <span className="inline-flex items-center gap-1.5 rounded bg-white px-2 py-0.5 font-semibold text-slate-700 ring-1 ring-inset ring-slate-200">
+                  Synthetic data
+                </span>
+              )}
+            </div>
+            <dl className="flex flex-wrap items-center gap-x-5 gap-y-1">
               {settings.map(([key, value]) => (
-                <div key={key} className="flex gap-2">
-                  <dt>{key}</dt><dd className="font-semibold text-slate-800">{value}</dd>
+                <div key={key} className="flex items-baseline gap-1.5">
+                  <dt className="text-slate-500">{key}</dt>
+                  <dd className="font-semibold text-teal-950 tabular-nums">{value}</dd>
                 </div>
               ))}
             </dl>
-          </footer>
-        </main>
+          </div>
+        </footer>
       </body>
     </html>
   );

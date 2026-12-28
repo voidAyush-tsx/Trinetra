@@ -60,6 +60,7 @@ export function classify(line: Line, facts: Collection, time: string): Reason {
   if (!detail) return "PAYMENT_PENDING";
   if (detail.kind !== "known") return "MISSING_DATA";
   const payment = detail.value;
+  if (payment.refundPending===null || payment.disputed===null) return "MISSING_DATA";
   if (payment.amountRefunded > 0 || payment.refundPending || payment.disputed ||
       payment.status === "refunded") return "FINANCIAL_HOLD";
   if (payment.status !== "captured" || !payment.captured || !payment.capturedAt ||

@@ -1,10 +1,12 @@
 import "server-only";
+import {getConfig} from "./config";
 import { query } from "./db";
 import { getClock } from "./clock";
 import { lessonOne } from "./lesson";
 import type { Session } from "./sessions";
 
 const actions:Record<string,[string,string,string]>={
+  test_payment_read:["Payment monitor","Razorpay Test Mode","Read-only check for billing"],
   monitor_review:["Order monitor","Payment and enrolment","Missing access assigned for review"],
   reported:["Intake","Learner request","Request received"],
   reply:["Intake","Learner reply","Reply received"],
@@ -24,6 +26,14 @@ const actions:Record<string,[string,string,string]>={
   outcome_unknown:["Repair service","Operation ledger","Checking uncertain outcome"],
 };
 const reasons:Record<string,string>={
+  UNAUTHORIZED:"Test credentials rejected (401/403). Check the school binding.",
+  RATE_LIMIT:"Rate limited (429). Retry the read later.",
+  INVALID:"Invalid gateway response. Verify the test order in Razorpay.",
+  TIMEOUT:"Gateway read timed out. Verify payment before acting.",
+  INCOMPLETE:"Incomplete payment list. Check the linked capture.",
+  LINK_MISMATCH:"Gateway records do not match the configured test link.",
+  UNAVAILABLE:"Gateway unavailable. Check connectivity.",
+  RISK_UNAVAILABLE:"Read-only. Billing must check pending refunds and disputes.",
   JOB_FAILED:"Matched a failed enrolment job", APPROVED:"Manager approval matched current evidence",
   REFUND:"Refund recorded", REFUND_PENDING:"Refund pending", UNKNOWN_CAUSE:"No confirmed cause",
   RESTRICTED_COURSE:"Course requires manager review", ALREADY_ACTIVE:"Access already available",
@@ -31,18 +41,22 @@ const reasons:Record<string,string>={
   MISSING_DATA:"Required records unavailable", DENIED:"Lesson permission denied",
 };
 
-type EventRow={sequence:number;kind:string;at:Date;reason:string|null;source:string|null;fallback:boolean};
+type EventRow={testStatus:string|null;refunded:boolean|null;sequence:number;kind:string;at:Date;reason:string|null;source:string|null;fallback:boolean};
 export async function activity(s:Session,id:string,sequence:number) {
   if (s.role==="learner") throw Error("Staff only");
   const keys=[s.schoolId,id];
   const {rows}=await query<EventRow>(`SELECT e.sequence,e.kind,e.occurred_at AS at,
     e.details->'agents'->'audit' @> '[{"mode":"fallback_simulation"}]' AS fallback,
-    coalesce(e.details->'decision'->>'reason',e.details->>'reason',e.details->>'status') AS reason,
+    coalesce(e.details->>'status',v.value->'capture'->>'status') AS "testStatus",
+    coalesce((e.details->>'refunded')::boolean,(v.value->'capture'->>'amountRefunded')::int>0) AS refunded,
+    coalesce((SELECT f->>'reason' FROM jsonb_array_elements(v.value->'sources') f
+      WHERE f->>'kind'='unknown' AND f->>'source' IN ('payment','payments','risk')
+        AND $4 ORDER BY (f->>'source'='risk') LIMIT 1),e.details->'decision'->>'reason',e.details->>'reason',e.details->>'status') AS reason,
     (SELECT string_agg(DISTINCT f->>'source',', ' ORDER BY f->>'source')
       FROM jsonb_array_elements(v.value->'sources') f) AS source
     FROM case_events e LEFT JOIN evidence v ON v.school_id=e.school_id AND v.case_id=e.case_id
       AND v.id::text=e.details->'decision'->'evidenceRefs'->>0
-    WHERE e.school_id=$1 AND e.case_id=$2 AND e.sequence<=$3 ORDER BY e.sequence`,[...keys,sequence]);
+    WHERE e.school_id=$1 AND e.case_id=$2 AND e.sequence<=$3 ORDER BY e.sequence`,[...keys,sequence,getConfig().PAYMENTS_MODE==="razorpay_test"]);
   const events=rows.map(e=>{
     const [actor,source,title]=actions[e.kind]??["Case service","Case history","Case updated"];
     const reason=e.reason && /^[a-zA-Z_]{1,45}$/.test(e.reason)?
@@ -67,7 +81,12 @@ export async function activity(s:Session,id:string,sequence:number) {
     LEFT JOIN inbox_messages m ON m.school_id=c.school_id AND m.case_id=c.id AND m.learner_id=c.learner_id
       AND m.purpose='repair' AND m.delivered_at IS NOT NULL
     WHERE c.school_id=$1 AND c.id=$2 ORDER BY p.captured DESC LIMIT 1`,[...keys,lessonOne.lessonId,getClock().now()]);
-  const payment=r.conflicting?"Multiple captures":r.disputed?"Disputed":r.amount_refunded>0?"Refund recorded":r.refund_pending?"Refund pending":
+  const test=rows.findLast(e=>e.kind==="test_payment_read" || e.kind==="decided");
+  const label=test?.testStatus && ["captured","authorized","created","failed","refunded"].includes(test.testStatus)
+    ?test.testStatus:"unconfirmed";
+  const payment=getConfig().PAYMENTS_MODE==="razorpay_test"?
+    "Test · read-only · "+(test?.refunded?"refund recorded":label):
+    r.conflicting?"Multiple captures":r.disputed?"Disputed":r.amount_refunded>0?"Refund recorded":r.refund_pending?"Refund pending":
     ["captured","authorized","created","failed","refunded"].includes(r.status)?r.status:"Unconfirmed";
   return {events,receipt:[
     ["Payment",payment],["Grant",r.grant_id?"grant-••"+r.grant_id.slice(-8):"None recorded"],

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type OpenAI from "openai";
 import { registry, type Role } from "./registry";
 
-type Request = { role: Role; input: object; schema: z.ZodType; simulation: unknown };
+type Request = { role: Role; input: object; schema: z.ZodType; simulation: unknown; usage?:(input:number,output:number)=>void };
 export interface ModelPort {
   mode: "simulation" | "openai";
   respond(request: Request): Promise<unknown>;
@@ -16,12 +16,13 @@ export const simulation: ModelPort = {
 export function responses(client: OpenAI, model: string): ModelPort {
   return {
     mode: "openai",
-    async respond({ role, input, schema }) {
+    async respond({ role, input, schema, usage }) {
       const { zodTextFormat } = await import("openai/helpers/zod");
       const result = await client.responses.parse({
         model, instructions: registry[role].instructions, input: JSON.stringify(input),
         text: { format: zodTextFormat(schema, role) }, store: false, max_output_tokens: 1000,
       }, { timeout: 20_000, maxRetries: 0 });
+      if(result.usage) usage?.(result.usage.input_tokens,result.usage.output_tokens);
       if (result.status !== "completed" || result.output_parsed == null) throw Error("No structured output");
       return result.output_parsed;
     },
@@ -30,13 +31,15 @@ export function responses(client: OpenAI, model: string): ModelPort {
 
 export async function openAI(key: string, model: string) {
   const { default: OpenAI } = await import("openai");
-  return responses(new OpenAI({ apiKey: key, timeout: 20_000, maxRetries: 0 }), model);
+  return responses(new OpenAI({ apiKey: key, baseURL:"https://api.openai.com/v1",
+    fetchOptions:{redirect:"error"},logLevel:"off",timeout: 20_000, maxRetries: 0 }), model);
 }
 
 type Audit = {
   prompt: string; phase: "INTAKE" | "PLAN" | "ASSESS"; durationMs: number;
   mode: "simulation" | "openai" | "fallback_simulation"; attempts: number;
-  issue?: "BUDGET" | "UNAVAILABLE" | "INVALID_SCHEMA" | "MISMATCH";
+  inputTokens?:number; outputTokens?:number;
+  issue?: "UNAUTHORIZED" | "RATE_LIMIT" | "BUDGET" | "UNAVAILABLE" | "INVALID_SCHEMA" | "MISMATCH";
 };
 
 // Only validated, corroborated answers leave this boundary. Rejected model
@@ -51,7 +54,13 @@ export class AgentRun {
     expected: T, supports: (answer: T) => boolean): Promise<T> {
     const start = performance.now();
     const record: Audit = { prompt: registry[role].version, phase, durationMs: 0, mode: this.port.mode, attempts: 0 };
-    const request = { role, schema, input, simulation: schema.parse(expected) };
+    const request:Request = { role, schema, input, simulation: schema.parse(expected),
+      usage:(input,output)=>{
+        if(Number.isSafeInteger(input) && input>=0 && Number.isSafeInteger(output) && output>=0) {
+          record.inputTokens=(record.inputTokens??0)+input;
+          record.outputTokens=(record.outputTokens??0)+output;
+        }
+      } };
     try {
       // Stop spending the case budget after the first degradation in a run.
       if (this.review) {
@@ -74,7 +83,10 @@ export class AgentRun {
           if (error instanceof SyntaxError || error instanceof z.ZodError) {
             if (i === 0) continue;
             record.issue = "INVALID_SCHEMA";
-          } else record.issue = "UNAVAILABLE";
+          } else {
+            const status=error instanceof Error && "status" in error?error.status:null;
+            record.issue=status===429?"RATE_LIMIT":status===401?"UNAUTHORIZED":"UNAVAILABLE";
+          }
           break;
         }
       }

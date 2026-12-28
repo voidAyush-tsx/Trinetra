@@ -5,6 +5,7 @@ import { AgentRun, openAI, simulation } from "../agents/provider";
 import { getConfig } from "./config";
 import { query } from "./db";
 import { readInvestigation } from "./investigate";
+import {schoolFixture} from "./fixtures";
 import { lessonOne } from "./lesson";
 import type { Session } from "./sessions";
 
@@ -13,12 +14,18 @@ const requestLimit = 12;
 export async function caseRun(caseId: string) {
   const config = getConfig();
   if (config.MODEL_MODE === "fixture") return new AgentRun(simulation);
+  // Only the canonical synthetic learner can spend the explicit OpenAI opt-in.
+  const pilot=schoolFixture("A");
+  const eligible=await query(`SELECT 1 FROM cases c JOIN accounts a ON a.school_id=c.school_id AND a.id=c.learner_id
+    WHERE c.school_id=$1 AND c.id=$2 AND c.learner_id=$3 AND NOT c.monitor_only
+      AND a.role='learner' AND a.ref=$4`,[pilot.schoolId,caseId,pilot.primary.learnerId,pilot.primary.learner]);
+  if(!eligible.rowCount) return new AgentRun({mode:"openai",async respond(){throw Error("Outside pilot");}});
   const port = await openAI(config.OPENAI_API_KEY!,config.LLM_MODEL).catch(() => ({
     mode: "openai" as const, async respond() { throw Error("Provider unavailable"); },
   }));
   return new AgentRun(port, async () => {
     const reserved = await query(`UPDATE cases SET model_requests=model_requests+1
-      WHERE school_id=$1 AND id=$2 AND model_requests<$3`, [lessonOne.schoolId,caseId,requestLimit]);
+      WHERE school_id=$1 AND id=$2 AND model_requests<$3 AND learner_id=$4 AND NOT monitor_only`, [lessonOne.schoolId,caseId,requestLimit,pilot.primary.learnerId]);
     return reserved.rowCount === 1;
   });
 }

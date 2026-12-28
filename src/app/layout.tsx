@@ -21,7 +21,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const showPicker = demoEnabled(await headers());
   const settings = [
     ...(modes.fixedClock ? [["Demo time", localTime(getClock().now())]] : []),
-    ["Payments", modes.fixturePayments ? "Fixture" : "Razorpay test configured"],
+    ["Payments", modes.fixturePayments ? "Fixture" : "Razorpay test · read-only"],
     ["Model", modes.fixtureModel ? "Fixture" : "OpenAI configured"],
   ];
 

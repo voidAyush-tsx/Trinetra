@@ -3,7 +3,8 @@ import {randomUUID} from "node:crypto";
 import type {PoolClient} from "pg";
 import {z} from "zod";
 import {merchantLine} from "./adapters/school";
-import {withFixtureReads} from "./adapters/shared";
+import {binding} from "./adapters/razorpay";
+import {fingerprint,withFixtureReads} from "./adapters/shared";
 import {getClock} from "./clock";
 import {getConfig} from "./config";
 import {query,transaction} from "./db";
@@ -18,16 +19,27 @@ export async function disposable() {
 const event=z.strictObject({schoolId:z.uuid(),mode:z.literal("fixture"),orderId:z.uuid(),
   eventId:z.string().regex(/^[\w-]{1,100}$/)});
 
-// No HTTP provider route. The event is a wake-up signal, never payment proof.
+// The event is a wake-up signal, never payment proof.
 export async function ingest(input:unknown) {
   if(!await disposable()) throw Error("Fixture inbox disabled");
   const e=event.parse(input);
+  return enqueue(e,"fixture-gateway",null);
+}
+
+// Called only after raw-body authentication. Nothing in the payload supplies scope.
+export function receiveTestEvent(eventId:string) {
+  const b=binding();
+  return enqueue({schoolId:b.school,mode:"razorpay_test",orderId:b.order,eventId},b.account,fingerprint(b));
+}
+
+function enqueue(e:{schoolId:string;orderId:string;eventId:string;mode:"fixture"|"razorpay_test"},
+  account:string,link:string|null) {
   return transaction(async c=>{
     const result=await c.query(`WITH accepted AS (
-      INSERT INTO webhook_events(school_id,provider_account,provider_mode,provider_event_ref,order_id,received_at,ack_http_status)
-      VALUES ($1,'fixture-gateway',$2,$3,$4,$5,200) ON CONFLICT DO NOTHING RETURNING school_id,id,order_id)
+      INSERT INTO webhook_events(school_id,provider_account,provider_mode,provider_event_ref,order_id,received_at,ack_http_status,link_hash)
+      VALUES ($1,$6,$2,$3,$4,$5,200,$7) ON CONFLICT (school_id,provider_account,provider_mode,provider_event_ref) DO NOTHING RETURNING school_id,id,order_id)
       INSERT INTO monitor_tasks(school_id,event_id,order_id,run_at)
-      SELECT school_id,id,order_id,$5 FROM accepted`,[e.schoolId,e.mode,e.eventId,e.orderId,getClock().now()]);
+      SELECT school_id,id,order_id,$5 FROM accepted`,[e.schoolId,e.mode,e.eventId,e.orderId,getClock().now(),account,link]);
     return result.rowCount===1;
   });
 }
@@ -116,9 +128,12 @@ async function detect(c:PoolClient,school:string,order:string,now:Date) {
 // Local fixture reads share a short transaction. The savepoint preserves the
 // retry budget on source errors. A crashed worker rolls the claim back.
 export async function processMonitor(school:string) {
+  if(getConfig().PAYMENTS_MODE==="razorpay_test") return processTestEvent(school);
   const now=getClock().now();
   return transaction(async c=>{
-    const t=(await c.query(`SELECT * FROM monitor_tasks WHERE school_id=$1 AND done_at IS NULL
+    const t=(await c.query(`SELECT * FROM monitor_tasks t WHERE school_id=$1 AND done_at IS NULL
+      AND (event_id IS NULL OR EXISTS (SELECT 1 FROM webhook_events w WHERE w.school_id=t.school_id
+        AND w.id=t.event_id AND w.provider_mode='fixture'))
       AND attempts<3 AND run_at<=$2 ORDER BY run_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`,[school,now])).rows[0];
     if(!t) return false;
     await c.query("SAVEPOINT detection");
@@ -133,6 +148,49 @@ export async function processMonitor(school:string) {
         [school,t.id,new Date(+now+5000*2**t.attempts)]);
       if(getConfig().APP_ENV==="test") console.warn("Monitor retry",error instanceof Error?error.name:"unknown");
     }
+    return true;
+  });
+}
+
+// Claim briefly and fence completion with the returned deadline. A worker
+// crash leaves a reclaimable task. No provider I/O under database locks.
+async function processTestEvent(school:string) {
+  const b=binding();
+  if(b.school!==school) return false;
+  const now=getClock().now();
+  const {rows:[task]}=await query(`WITH candidate AS (
+    SELECT t.id FROM monitor_tasks t JOIN webhook_events w ON w.school_id=t.school_id AND w.id=t.event_id
+    WHERE t.school_id=$1 AND t.order_id=$2 AND w.provider_account=$3 AND w.provider_mode='razorpay_test'
+      AND w.link_hash=$4 AND t.done_at IS NULL AND t.run_at<=$5 ORDER BY t.run_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
+    UPDATE monitor_tasks t SET run_at=$5::timestamptz+interval '30 seconds' FROM candidate x
+    WHERE t.school_id=$1 AND t.id=x.id RETURNING t.id,t.run_at`,[school,b.order,b.account,fingerprint(b),now]);
+  if(!task) return false;
+  const line=await merchantLine(school,b.order);
+  if(!line || line.lineId!==b.line) throw Error("Order link unavailable");
+  const facts=await collect(line,60000);
+  const detail=facts.details[0];
+  const issue=facts.payments.kind==="unknown"?facts.payments.reason:
+    detail?.kind==="unknown"?detail.reason:!detail?"INCOMPLETE":"RISK_UNAVAILABLE";
+  const status=detail?.kind==="known"?detail.value.status:null;
+  const refunded=detail?.kind==="known"?detail.value.amountRefunded>0:null;
+  return transaction(async c=>{
+    const at=getClock().now();
+    const done=await c.query(`UPDATE monitor_tasks SET done_at=$4 WHERE school_id=$1 AND id=$2
+      AND run_at=$3 AND done_at IS NULL AND run_at>$4`,[school,task.id,task.run_at,at]);
+    if(!done.rowCount) return false;
+    await c.query("SELECT id FROM accounts WHERE school_id=$1 AND id=$2 FOR UPDATE",[school,line.learnerId]);
+    let id=(await c.query(`SELECT id FROM cases WHERE school_id=$1 AND trusted_order_line_id=$2
+      AND closed_at IS NULL FOR UPDATE`,[school,b.line])).rows[0]?.id;
+    if(!id) {
+      const created=await c.query(`INSERT INTO cases(school_id,ref,learner_id,state,owner_id,reason,
+        trusted_order_line_id,matched_at,created_at,updated_at,handoff_team,monitor_only,course_hint)
+        SELECT $1,$2,$3,'handoff',id,$4,$5,$6,$6,$6,'billing',true,$7 FROM accounts
+        WHERE school_id=$1 AND role='operator' ORDER BY id LIMIT 1 RETURNING id`,
+      [school,"case-"+randomUUID().slice(0,12),line.learnerId,issue,b.line,at,line.courseId]);
+      id=created.rows[0].id;
+    }
+    await c.query(`INSERT INTO case_events(school_id,case_id,kind,occurred_at,details)
+      VALUES ($1,$2,'test_payment_read',$3,$4)`,[school,id,at,{reason:issue,status,refunded}]);
     return true;
   });
 }

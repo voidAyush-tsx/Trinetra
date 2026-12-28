@@ -19,10 +19,10 @@ async function main() {
     while (!stop.signal.aborted) {
       const ready = await checkDatabase();
       if (ready) {
-        if(Date.now()>=nextMonitor && getConfig().PAYMENTS_MODE==="fixture") {
+        if(Date.now()>=nextMonitor) {
           nextMonitor=Date.now()+1000;
           try {
-            if(getConfig().APP_ENV==="local") await scan(lessonOne.schoolId);
+            if(getConfig().APP_ENV==="local" && getConfig().PAYMENTS_MODE==="fixture") await scan(lessonOne.schoolId);
             await processMonitor(lessonOne.schoolId);
           } catch { console.error("Order monitor unavailable"); }
         }

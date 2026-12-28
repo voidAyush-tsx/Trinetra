@@ -20,7 +20,7 @@ export default async function Demo({searchParams}:PageProps<"/demo">) {
       <p className="eyebrow">School A · Local synthetic demo</p>
       <h1 className="title mt-4">Choose a demo account</h1>
       <p className="mt-3 text-slate-600">
-        Payments · {config.PAYMENTS_MODE} / Model · {config.MODEL_MODE==="fixture"?"fixture simulation":config.LLM_MODEL+" (OpenAI)"}
+        Payments · {config.PAYMENTS_MODE==="fixture"?"fixture":"Razorpay test · read-only"} / Model · {config.MODEL_MODE==="fixture"?"fixture simulation":config.LLM_MODEL+" (OpenAI)"}
       </p>
       {show && <Controls scenarios={scenarios.options}/>}
       <form method="post" action="/auth/sign-in" className="mt-8 grid gap-4 sm:grid-cols-2">
